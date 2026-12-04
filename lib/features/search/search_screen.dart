@@ -1,0 +1,300 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons/lucide_icons.dart';
+
+import '../../core/responsive/device_type.dart';
+import '../../core/responsive/responsive_config.dart';
+import '../../core/router/app_router.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/widgets/app_header.dart';
+import '../../core/widgets/responsive_navigation.dart';
+import '../../core/widgets/styled_button.dart';
+import '../home/video_card.dart';
+import '../remote_control/remote_control_store.dart';
+import '../settings/settings_provider.dart';
+import 'search_provider.dart';
+
+/// 搜索页。
+///
+/// 对应原 TS 版 `app/search.tsx`（239 行）。
+class SearchScreen extends ConsumerStatefulWidget {
+  const SearchScreen({super.key, this.initialQuery});
+
+  /// 初始关键词。用于路由带 `?q=` 参数进入时的预填与自动搜索。
+  final String? initialQuery;
+
+  @override
+  ConsumerState<SearchScreen> createState() => _SearchScreenState();
+}
+
+class _SearchScreenState extends ConsumerState<SearchScreen> {
+  final TextEditingController _controller = TextEditingController();
+  final FocusNode _focusNode = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode.addListener(_onFocusChanged);
+
+    final query = widget.initialQuery;
+    if (query != null && query.trim().isNotEmpty) {
+      _controller.text = query;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        ref.read(searchProvider.notifier).search(query);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _focusNode
+      ..removeListener(_onFocusChanged)
+      ..dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _onFocusChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final config = ref.watch(responsiveConfigProvider);
+    final state = ref.watch(searchProvider);
+
+    // 远程输入：手机端发送的文本直接作为关键词并触发搜索。
+    ref.listen<RemoteControlState>(remoteControlStoreProvider, (prev, next) {
+      final message = next.lastMessage;
+      if (message == null || message.isEmpty) return;
+      if (next.targetPage != 'search') return;
+
+      _controller.text = message;
+      _controller.selection =
+          TextSelection.collapsed(offset: message.length);
+      ref.read(searchProvider.notifier).search(message);
+
+      // 消费后清空，避免重复触发。
+      Future.microtask(() {
+        if (!mounted) return;
+        ref.read(remoteControlStoreProvider.notifier).clearMessage();
+      });
+    });
+
+    final content = _buildContent(context, config, state);
+
+    // TV 端不套导航外壳（原版 `search.tsx:177-179`）。
+    Widget body = content;
+    if (config.deviceType != DeviceType.tv) {
+      body = ResponsiveNavigation(
+        child: Column(
+          children: [
+            const AppHeader(title: '搜索', showBackButton: true),
+            Expanded(child: content),
+          ],
+        ),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: AppColors.darkBackground,
+      body: body,
+    );
+  }
+
+  /// 主体内容。
+  Widget _buildContent(
+    BuildContext context,
+    ResponsiveConfig config,
+    SearchState state,
+  ) {
+    return Padding(
+      padding: EdgeInsets.only(
+        top: config.deviceType == DeviceType.tv ? 50 : 0,
+      ),
+      child: Column(
+        children: [
+          _buildSearchBar(context, config),
+          Expanded(child: _buildResults(context, config, state)),
+        ],
+      ),
+    );
+  }
+
+  /// 搜索栏：输入框 + 搜索按钮 + 二维码按钮。
+  Widget _buildSearchBar(BuildContext context, ResponsiveConfig config) {
+    final isMobile = config.deviceType == DeviceType.mobile;
+    final minTouchTarget = DeviceUtils.minTouchTargetSize(config.deviceType);
+    final buttonSize = isMobile ? minTouchTarget : 50.0;
+    final focused = _focusNode.hasFocus;
+
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: config.spacing),
+      child: Row(
+        children: [
+          Expanded(
+            child: Container(
+              height: buttonSize,
+              padding: EdgeInsets.symmetric(horizontal: config.spacing),
+              decoration: BoxDecoration(
+                color: AppColors.inputBackground,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: focused ? AppColors.primary : Colors.transparent,
+                  width: 2,
+                ),
+              ),
+              alignment: Alignment.center,
+              child: TextField(
+                controller: _controller,
+                focusNode: _focusNode,
+                textInputAction: TextInputAction.search,
+                style: TextStyle(
+                  color: AppColors.darkText,
+                  fontSize: isMobile ? 16 : 18,
+                ),
+                onSubmitted: (_) => _onSearchPress(),
+                decoration: const InputDecoration(
+                  isDense: true,
+                  border: InputBorder.none,
+                  hintText: '搜索电影、剧集...',
+                  hintStyle: TextStyle(color: Color(0xFF888888)),
+                ),
+              ),
+            ),
+          ),
+          SizedBox(width: config.spacing / 2),
+          StyledButton(
+            onPressed: _onSearchPress,
+            padding: EdgeInsets.zero,
+            style: BoxConstraints.tightFor(
+              width: buttonSize,
+              height: buttonSize,
+            ),
+            child: Icon(
+              LucideIcons.search,
+              color: Colors.white,
+              size: isMobile ? 20 : 24,
+            ),
+          ),
+          // 手机端不显示二维码按钮（原版 `search.tsx:157`）。
+          if (config.deviceType != DeviceType.mobile) ...[
+            SizedBox(width: config.spacing / 2),
+            StyledButton(
+              onPressed: _handleQrPress,
+              padding: EdgeInsets.zero,
+              style: BoxConstraints.tightFor(
+                width: buttonSize,
+                height: buttonSize,
+              ),
+              child: Icon(
+                LucideIcons.qrCode,
+                color: Colors.white,
+                size: config.deviceType == DeviceType.tv ? 24 : 20,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// 结果区：加载中 / 出错 / 空态 / 结果网格。
+  Widget _buildResults(
+    BuildContext context,
+    ResponsiveConfig config,
+    SearchState state,
+  ) {
+    if (state.loading) {
+      return const Center(
+        child: CircularProgressIndicator(color: AppColors.primary),
+      );
+    }
+
+    if (state.error != null) {
+      return Center(
+        child: Text(
+          state.error!,
+          style: TextStyle(
+            color: Colors.red,
+            fontSize: config.deviceType == DeviceType.mobile ? 14 : 16,
+          ),
+        ),
+      );
+    }
+
+    if (state.results.isEmpty) {
+      return const Center(
+        child: Text(
+          '输入关键词开始搜索',
+          style: TextStyle(color: AppColors.textSecondary, fontSize: 15),
+        ),
+      );
+    }
+
+    return GridView.builder(
+      padding: EdgeInsets.all(config.spacing),
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: config.columns,
+        mainAxisSpacing: config.spacing,
+        crossAxisSpacing: config.spacing,
+        childAspectRatio: config.cardWidth / config.cardHeight,
+      ),
+      itemCount: state.results.length,
+      itemBuilder: (context, index) {
+        final item = state.results[index];
+        return VideoCard(
+          id: item.id.toString(),
+          source: item.source,
+          title: item.title,
+          poster: item.poster,
+          year: item.year,
+          sourceName: item.sourceName,
+          width: config.cardWidth,
+          height: config.cardHeight,
+        );
+      },
+    );
+  }
+
+  /// 触发搜索。
+  void _onSearchPress() {
+    FocusScope.of(context).unfocus();
+    ref.read(searchProvider.notifier).search(_controller.text);
+  }
+
+  /// 二维码按钮：远程输入未启用时提示去设置，否则弹出二维码。
+  Future<void> _handleQrPress() async {
+    final remoteInputEnabled =
+        ref.read(settingsProvider).remoteInputEnabled;
+    if (!remoteInputEnabled) {
+      await _showRemoteInputDisabledDialog();
+      return;
+    }
+    ref.read(remoteControlStoreProvider.notifier).showModal('search');
+  }
+
+  /// 「远程输入未启用」提示框。
+  Future<void> _showRemoteInputDisabledDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('远程输入未启用'),
+        content: const Text('请先在设置页面中启用远程输入功能'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              AppNav.settings(dialogContext);
+            },
+            child: const Text('去设置'),
+          ),
+        ],
+      ),
+    );
+  }
+}

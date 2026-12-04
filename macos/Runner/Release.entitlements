@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<!-- 拉取视频流与 API 请求需要出站网络权限 -->
+	<key>com.apple.security.network.client</key>
+	<true/>
+	<!-- 内置 TCP 远程控制服务（12346 端口）需要监听本地端口 -->
+	<key>com.apple.security.network.server</key>
+	<true/>
+</dict>
+</plist>

@@ -1,0 +1,206 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import 'core/responsive/device_type.dart';
+import 'core/responsive/responsive_config.dart';
+import 'core/router/app_router.dart';
+import 'core/theme/app_theme.dart';
+import 'core/widgets/app_toast.dart';
+import 'data/providers/data_providers.dart';
+import 'features/auth/auth_provider.dart';
+import 'features/auth/login_modal.dart';
+import 'features/detail/detail_screen.dart';
+import 'features/favorites/favorites_screen.dart';
+import 'features/home/home_screen.dart';
+import 'features/live/live_screen.dart';
+import 'features/player/play_screen.dart';
+import 'features/player/video_player_view.dart';
+import 'features/remote_control/remote_control_modal.dart';
+import 'features/remote_control/remote_control_store.dart';
+import 'features/search/search_screen.dart';
+import 'features/settings/settings_provider.dart';
+import 'features/settings/settings_screen.dart';
+import 'features/update/update_modal.dart';
+import 'features/update/update_provider.dart';
+
+/// 应用入口。
+///
+/// ## 迁移要点
+///
+/// - 原 RN 版的 `expo-router` 文件路由 → `go_router` 声明式路由；
+/// - 原 `app/_layout.tsx` 的全局 Toast Provider → Flutter 用 `ScaffoldMessenger`；
+/// - 原 `app/_layout.tsx` 全局挂载的 `LoginModal` / `UpdateModal`
+///   → 挂到 [MaterialApp.router] 的 `builder` 中；
+/// - **fvp 注册必须在 `runApp` 之前**，否则 Windows / Linux 会回退到
+///   官方 `video_player`（而官方不支持这两个平台）。
+void main() {
+  // 注册 fvp，使 video_player 覆盖 Windows / Linux 等全部目标平台
+  registerFvp();
+
+  runApp(const ProviderScope(child: OrionTVApp()));
+}
+
+/// OrionTV 应用根组件。
+class OrionTVApp extends ConsumerStatefulWidget {
+  const OrionTVApp({super.key});
+
+  @override
+  ConsumerState<OrionTVApp> createState() => _OrionTVAppState();
+}
+
+class _OrionTVAppState extends ConsumerState<OrionTVApp> {
+  late final GoRouter _router;
+
+  @override
+  void initState() {
+    super.initState();
+    _router = _buildRouter();
+
+    // 启动流程（对应原版 `app/_layout.tsx` 的几个 useEffect）。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _initialize();
+    });
+  }
+
+  /// 路由表。
+  ///
+  /// 对应原版 `app/_layout.tsx:78-86` 的 `<Stack.Screen>` 列表。
+  GoRouter _buildRouter() {
+    return GoRouter(
+      initialLocation: AppRouter.home,
+      observers: [
+        // 记录当前路由，供挂载在路由树之外的全局弹窗判断所在页面。
+        CurrentRouteObserver((path) {
+          ref.read(currentRouteProvider.notifier).set(path);
+        }),
+      ],
+      routes: [
+        GoRoute(
+          path: AppRouter.home,
+          builder: (context, state) => const HomeScreen(),
+        ),
+        GoRoute(
+          path: AppRouter.detail,
+          builder: (context, state) => DetailScreen(
+            q: state.uri.queryParameters['q'] ?? '',
+            source: state.uri.queryParameters['source'],
+            id: state.uri.queryParameters['id'],
+          ),
+        ),
+        GoRoute(
+          path: AppRouter.play,
+          builder: (context, state) {
+            final params = state.uri.queryParameters;
+            return PlayScreen(
+              source: params['source'] ?? '',
+              id: params['id'] ?? '',
+              episodeIndex: int.tryParse(params['episodeIndex'] ?? '') ?? 0,
+              title: params['title'] ?? '',
+              position: int.tryParse(params['position'] ?? ''),
+            );
+          },
+        ),
+        GoRoute(
+          path: AppRouter.search,
+          builder: (context, state) => SearchScreen(
+            initialQuery: state.uri.queryParameters['q'],
+          ),
+        ),
+        GoRoute(
+          path: AppRouter.live,
+          builder: (context, state) => const LiveScreen(),
+        ),
+        GoRoute(
+          path: AppRouter.favorites,
+          builder: (context, state) => const FavoritesScreen(),
+        ),
+        GoRoute(
+          path: AppRouter.settings,
+          builder: (context, state) => const SettingsScreen(),
+        ),
+      ],
+    );
+  }
+
+  /// 启动初始化。
+  ///
+  /// 对应原版 `app/_layout.tsx:52-96`：
+  /// 载入设置 → 初始化更新存储 → 检查登录 → 自动检查更新 →
+  /// 按设置启停远程控制服务。
+  Future<void> _initialize() async {
+    await ref.read(storageInitializerProvider.future);
+
+    await ref.read(settingsProvider.notifier).loadSettings();
+    await ref.read(updateProvider.notifier).init();
+
+    final settings = ref.read(settingsProvider);
+
+    if (settings.apiBaseUrl.isNotEmpty) {
+      await ref.read(authProvider.notifier).checkLoginStatus();
+    }
+
+    await _syncRemoteControlServer(settings.remoteInputEnabled);
+    await _maybeAutoCheckUpdate();
+  }
+
+  /// 按设置启停远程控制服务。
+  ///
+  /// 对应原版 `app/_layout.tsx:88-96`：仅在非手机端且开启远程输入时启动。
+  Future<void> _syncRemoteControlServer(bool enabled) async {
+    final config = ref.read(responsiveConfigProvider);
+    final notifier = ref.read(remoteControlStoreProvider.notifier);
+
+    if (enabled && config.deviceType != DeviceType.mobile) {
+      await notifier.startServer();
+    } else {
+      notifier.stopServer();
+    }
+  }
+
+  /// 自动检查更新。
+  ///
+  /// 对应原版 `app/_layout.tsx:74-84`：仅 Android、距上次检查超过
+  /// 12 小时时静默检查。
+  Future<void> _maybeAutoCheckUpdate() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+
+    final update = ref.read(updateProvider);
+    const checkInterval = Duration(hours: 12);
+    final elapsed = DateTime.now().millisecondsSinceEpoch - update.lastCheckTime;
+    if (elapsed < checkInterval.inMilliseconds) return;
+
+    await ref.read(updateProvider.notifier).checkForUpdate(silent: true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // 远程输入开关变化时同步远程控制服务。
+    ref.listen<bool>(
+      settingsProvider.select((s) => s.remoteInputEnabled),
+      (prev, next) => _syncRemoteControlServer(next),
+    );
+
+    return MaterialApp.router(
+      title: 'OrionTV',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.dark,
+      darkTheme: AppTheme.dark,
+      themeMode: ThemeMode.dark,
+      scaffoldMessengerKey: AppToast.messengerKey,
+      routerConfig: _router,
+      builder: (context, child) {
+        // 全局弹窗：对应原版 `app/_layout.tsx:99-100`。
+        return Stack(
+          children: [
+            child ?? const SizedBox.shrink(),
+            const LoginModal(),
+            const UpdateModal(),
+            const RemoteControlModal(),
+          ],
+        );
+      },
+    );
+  }
+}

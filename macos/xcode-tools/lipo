@@ -1,0 +1,31 @@
+#!/bin/bash
+# Xcode 27 的 lipo -verify_arch 只接受单个架构，Flutter 工具
+# (packages/flutter_tools/lib/src/build_system/targets/darwin.dart) 传入多个
+# 架构时会失败。此 shim 把多架构校验拆成逐个调用，其余调用原样转发。
+#
+# 参考 flutter/flutter#188346（官方修复 PR #188625，Flutter 3.44.8）。
+REAL_LIPO=/usr/bin/lipo
+
+args=("$@")
+idx=-1
+for i in "${!args[@]}"; do
+  if [[ "${args[$i]}" == "-verify_arch" ]]; then
+    idx=$i
+    break
+  fi
+done
+
+if [[ $idx -ge 0 ]]; then
+  input="${args[$((idx - 1))]}"
+  arches=("${args[@]:$((idx + 1))}")
+  if [[ ${#arches[@]} -gt 1 ]]; then
+    for arch in "${arches[@]}"; do
+      if ! "$REAL_LIPO" "$input" -verify_arch "$arch" >/dev/null 2>&1; then
+        exit 1
+      fi
+    done
+    exit 0
+  fi
+fi
+
+exec "$REAL_LIPO" "$@"
