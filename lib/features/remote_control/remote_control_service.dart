@@ -32,6 +32,12 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 ///
 /// `dart:io` 在 Web 端不可用，因此本服务**仅在原生平台**（Android / iOS /
 /// 桌面端）可用。Web 端需降级为不可用状态。
+///
+/// ## 安全说明
+///
+/// 服务绑定 `0.0.0.0` 且 `/message` 接口无鉴权，与原 TS 版行为一致，
+/// 仅设计用于**可信局域网**（家庭电视 + 手机）场景。请勿在公共 /
+/// 不可信网络下开启远程输入，否则同网段任意设备可向应用注入文本。
 class RemoteControlService {
   RemoteControlService({this.bindPort = port});
 

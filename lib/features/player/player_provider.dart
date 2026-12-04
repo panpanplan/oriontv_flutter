@@ -183,16 +183,41 @@ class PlayerNotifier extends Notifier<PlayerState> {
   /// 进度条拖动结束计时器。
   Timer? _seekTimeout;
 
+  /// 播放记录节流计时器（10 秒）。
+  Timer? _recordSaveThrottleTimer;
+
   /// 播放记录节流标记。
   bool _isRecordSaveThrottled = false;
+
+  // --- 播放器控制器回调（由 PlayScreen 注册）---
+  //
+  // 对应原 TS 版把 `videoRef` 存在 store 里：provider 本身不持有
+  // VideoPlayerController（其生命周期属于 VideoPlayerView），
+  // 而是由持有控制器的视图注册这些回调，使 seek / 播放暂停 / 倍速
+  // 指令能真正作用于播放器。视图销毁后 currentState 为 null，
+  // 回调自然成为空操作，不会触碰已释放的控制器。
+  void Function(int positionMs)? seekToHandler;
+  void Function()? togglePlayPauseHandler;
+  void Function(double rate)? setRateHandler;
+
+  /// 清除已注册的控制器回调（视图销毁时调用）。
+  void clearHandlers() {
+    seekToHandler = null;
+    togglePlayPauseHandler = null;
+    setRateHandler = null;
+  }
 
   @override
   PlayerState build() {
     ref.onDispose(() {
       _seekTimeout?.cancel();
+      _recordSaveThrottleTimer?.cancel();
     });
     return const PlayerState();
   }
+
+  /// 切换播放 / 暂停。
+  void togglePlayPause() => togglePlayPauseHandler?.call();
 
   /// 加载视频。
   ///
@@ -273,6 +298,8 @@ class PlayerNotifier extends Notifier<PlayerState> {
       currentEpisodeIndex: index,
       initialPosition: 0,
       isLoading: true,
+      progressPosition: 0,
+      seekPosition: 0,
     );
   }
 
@@ -280,7 +307,6 @@ class PlayerNotifier extends Notifier<PlayerState> {
   ///
   /// 对应原 TS 版 `handlePlaybackStatusUpdate()`（`playerStore.ts:386`）。
   void handlePlaybackStatusUpdate(PlaybackStatus newStatus) {
-    final previous = state.status;
     state = state.copyWith(status: newStatus);
 
     if (!newStatus.isLoaded) {
@@ -298,27 +324,25 @@ class PlayerNotifier extends Notifier<PlayerState> {
       );
     }
 
-    // 片头自动跳过
-    final introEnd = state.introEndTime;
-    if (introEnd != null &&
-        newStatus.positionMillis > 0 &&
-        newStatus.positionMillis < introEnd) {
-      // 由 UI 层监听后执行跳转
-    }
-
-    // 片尾自动跳下一集
+    // 片尾自动跳下一集（剩余时长 <= outroStartTime 时触发）。
+    // 片头跳过不在播放过程中处理，而是在视频加载时直接 seek 到片头结束位置
+    // （见 VideoPlayerView._initialize），与原 TS 版 useVideoHandlers.onLoad
+    // 的 `initialPosition || introEndTime || 0` 行为一致。
     final outroStart = state.outroStartTime;
     if (outroStart != null &&
         newStatus.durationMillis > 0 &&
         newStatus.positionMillis >= newStatus.durationMillis - outroStart) {
       if (state.currentEpisodeIndex < state.episodes.length - 1) {
         playEpisode(state.currentEpisodeIndex + 1);
+        return;
       }
     }
 
-    // 播放中定期保存进度（原实现为 10 秒节流）
-    if (newStatus.isPlaying && !previous.isPlaying) {
-      // 播放刚开始，保存一次
+    // 定期保存播放进度（内部 10 秒节流）。
+    // 对应原 TS 版 handlePlaybackStatusUpdate 中每次更新调用 _savePlayRecord，
+    // 保证杀进程后能从上次位置续播。
+    if (ref.read(detailProvider).detail != null) {
+      _savePlayRecord();
     }
   }
 
@@ -332,16 +356,7 @@ class PlayerNotifier extends Notifier<PlayerState> {
     final newPosition = (status.positionMillis + durationMillis)
         .clamp(0, status.durationMillis)
         .toInt();
-
-    state = state.copyWith(
-      isSeeking: true,
-      seekPosition: newPosition / status.durationMillis,
-    );
-
-    _seekTimeout?.cancel();
-    _seekTimeout = Timer(const Duration(seconds: 1), () {
-      state = state.copyWith(isSeeking: false);
-    });
+    _applySeek(newPosition);
   }
 
   /// 跳转到指定位置（毫秒）。
@@ -350,9 +365,19 @@ class PlayerNotifier extends Notifier<PlayerState> {
     if (!status.isLoaded || status.durationMillis <= 0) return;
 
     final newPosition = positionMillis.clamp(0, status.durationMillis).toInt();
+    _applySeek(newPosition);
+  }
+
+  /// 执行跳转：通知控制器，并更新「拖动中」UI 状态（1 秒后自动清除）。
+  void _applySeek(int newPosition) {
+    final duration = state.status.durationMillis;
+    if (duration <= 0) return;
+
+    seekToHandler?.call(newPosition);
+
     state = state.copyWith(
       isSeeking: true,
-      seekPosition: newPosition / status.durationMillis,
+      seekPosition: newPosition / duration,
     );
 
     _seekTimeout?.cancel();
@@ -412,7 +437,8 @@ class PlayerNotifier extends Notifier<PlayerState> {
     if (!immediate) {
       if (_isRecordSaveThrottled) return;
       _isRecordSaveThrottled = true;
-      Timer(const Duration(seconds: 10), () {
+      _recordSaveThrottleTimer?.cancel();
+      _recordSaveThrottleTimer = Timer(const Duration(seconds: 10), () {
         _isRecordSaveThrottled = false;
       });
     }
@@ -523,6 +549,7 @@ class PlayerNotifier extends Notifier<PlayerState> {
 
   /// 设置倍速。
   void setPlaybackRate(double rate) {
+    setRateHandler?.call(rate);
     state = state.copyWith(playbackRate: rate);
   }
 

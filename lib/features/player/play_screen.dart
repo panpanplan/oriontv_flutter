@@ -35,11 +35,18 @@ class PlayScreen extends ConsumerStatefulWidget {
 }
 
 class _PlayScreenState extends ConsumerState<PlayScreen> {
+  final GlobalKey<VideoPlayerViewState> _playerKey =
+      GlobalKey<VideoPlayerViewState>();
+
   @override
   void initState() {
     super.initState();
     // 播放期间保持屏幕常亮（对应原版 `useKeepAwake()`）。
     WakelockPlus.enable();
+
+    // 把控制器操作回调注册到 playerProvider，使 D-pad 遥控与控制条按钮
+    // 的 seek / 播放暂停 / 倍速指令能真正作用于 VideoPlayerController。
+    _registerPlayerHandlers();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(playerProvider.notifier).loadVideo(
@@ -52,11 +59,24 @@ class _PlayScreenState extends ConsumerState<PlayScreen> {
     });
   }
 
+  void _registerPlayerHandlers() {
+    final notifier = ref.read(playerProvider.notifier);
+    notifier.seekToHandler =
+        (positionMs) => _playerKey.currentState?.seekTo(positionMs);
+    notifier.togglePlayPauseHandler =
+        () => _playerKey.currentState?.togglePlayPause();
+    notifier.setRateHandler =
+        (rate) => _playerKey.currentState?.setPlaybackRate(rate);
+  }
+
   @override
   void dispose() {
     WakelockPlus.disable();
-    // 离开播放页时重置播放器状态（对应原版 `reset()`）。
-    ref.read(playerProvider.notifier).reset();
+    // 先注销控制器回调，避免离开后定时器 / 异步回调触碰已释放的控制器；
+    // 再重置播放器状态（对应原版 `reset()`）。
+    ref.read(playerProvider.notifier)
+      ..clearHandlers()
+      ..reset();
     super.dispose();
   }
 
@@ -74,9 +94,10 @@ class _PlayScreenState extends ConsumerState<PlayScreen> {
           children: [
             if (episode != null)
               VideoPlayerView(
-                key: ValueKey(episode.url),
+                key: _playerKey,
                 url: episode.url,
                 initialPositionMs: playerState.initialPosition,
+                introEndTimeMs: playerState.introEndTime,
                 playbackRate: playerState.playbackRate,
                 onStatusChanged: (status) {
                   ref.read(playerProvider.notifier).handlePlaybackStatusUpdate(
@@ -133,9 +154,8 @@ class _PlayScreenState extends ConsumerState<PlayScreen> {
                   playbackRate: playerState.playbackRate,
                   hasNextEpisode: playerState.currentEpisodeIndex <
                       playerState.episodes.length - 1,
-                  onTogglePlayPause: () {
-                    // 播放/暂停由 VideoPlayerView 内部处理
-                  },
+                  onTogglePlayPause: () =>
+                      ref.read(playerProvider.notifier).togglePlayPause(),
                   onSeekBackward: () => ref
                       .read(playerProvider.notifier)
                       .seek(-20000),

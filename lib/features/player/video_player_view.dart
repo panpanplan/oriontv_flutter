@@ -37,6 +37,7 @@ class VideoPlayerView extends ConsumerStatefulWidget {
     required this.url,
     this.posterUrl,
     this.initialPositionMs = 0,
+    this.introEndTimeMs,
     this.playbackRate = 1.0,
     this.useNativeControls = false,
     this.showLoadingIndicator = true,
@@ -53,6 +54,9 @@ class VideoPlayerView extends ConsumerStatefulWidget {
 
   /// 起播位置（毫秒）。
   final int initialPositionMs;
+
+  /// 片头结束时间（毫秒）。无续播位置时，起播直接跳到此处自动跳过片头。
+  final int? introEndTimeMs;
 
   /// 播放倍速。
   final double playbackRate;
@@ -76,10 +80,12 @@ class VideoPlayerView extends ConsumerStatefulWidget {
   final VoidCallback? onInitialized;
 
   @override
-  ConsumerState<VideoPlayerView> createState() => _VideoPlayerViewState();
+  VideoPlayerViewState createState() => VideoPlayerViewState();
 }
 
-class _VideoPlayerViewState extends ConsumerState<VideoPlayerView> {
+/// 公开的 State 类，供 PlayScreen 通过 GlobalKey 调用
+/// [togglePlayPause] / [seekBy] / [seekTo] / [setPlaybackRate]。
+class VideoPlayerViewState extends ConsumerState<VideoPlayerView> {
   VideoPlayerController? _controller;
   bool _isInitialized = false;
   bool _hasError = false;
@@ -133,11 +139,13 @@ class _VideoPlayerViewState extends ConsumerState<VideoPlayerView> {
         return;
       }
 
-      // 跳转到起播位置
-      if (widget.initialPositionMs > 0) {
-        await controller.seekTo(
-          Duration(milliseconds: widget.initialPositionMs),
-        );
+      // 跳转到起播位置：有续播位置则续播，否则若设置了片头结束时间则跳过片头。
+      // 对应原 TS 版 useVideoHandlers.onLoad 的 `initialPosition || introEndTime || 0`。
+      final jumpPosition = widget.initialPositionMs > 0
+          ? widget.initialPositionMs
+          : (widget.introEndTimeMs ?? 0);
+      if (jumpPosition > 0) {
+        await controller.seekTo(Duration(milliseconds: jumpPosition));
       }
 
       if (widget.playbackRate != 1.0) {

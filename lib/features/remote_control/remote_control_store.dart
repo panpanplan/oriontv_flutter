@@ -116,10 +116,18 @@ class RemoteControlStoreNotifier extends Notifier<RemoteControlState> {
         clearError: true,
       );
     } catch (error) {
+      // 区分端口占用与其它失败，给出可操作的提示（避免让用户盲目重启）。
+      final msg = error.toString();
+      final isPortInUse = msg.contains('Address already in use') ||
+          msg.contains('EADDRINUSE') ||
+          msg.contains('errno = 48');
       state = state.copyWith(
         error: kIsWeb
             ? '远程输入在 Web 端不可用（受浏览器沙箱限制）'
-            : '启动失败，请强制退应用后重试。',
+            : isPortInUse
+                ? '端口 ${RemoteControlService.port} 被占用，远程输入无法启动。'
+                    '请关闭占用该端口的应用后重试。'
+                : '启动失败，请强制退应用后重试。',
       );
     }
   }

@@ -1,13 +1,16 @@
+import 'package:cookie_jar/cookie_jar.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'core/responsive/device_type.dart';
 import 'core/responsive/responsive_config.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/widgets/app_toast.dart';
+import 'data/api/api_client.dart';
 import 'data/providers/data_providers.dart';
 import 'features/auth/auth_provider.dart';
 import 'features/auth/login_modal.dart';
@@ -35,11 +38,42 @@ import 'features/update/update_provider.dart';
 ///   → 挂到 [MaterialApp.router] 的 `builder` 中；
 /// - **fvp 注册必须在 `runApp` 之前**，否则 Windows / Linux 会回退到
 ///   官方 `video_player`（而官方不支持这两个平台）。
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
   // 注册 fvp，使 video_player 覆盖 Windows / Linux 等全部目标平台
   registerFvp();
 
-  runApp(const ProviderScope(child: OrionTVApp()));
+  // 构建把 Cookie 持久化目录指向应用支持目录的 Provider override，
+  // 避免 PersistCookieJar 默认落在当前工作目录（开发时即项目根的 .cookies/）。
+  // Web 端无文件系统，保持默认内存态 CookieJar；取不到目录时返回 null。
+  //
+  // 不声明返回类型：Riverpod 3 的 `Override` 未被公共 barrel 导出，
+  // 此处为局部函数，由编译器推断即可，避免拼写不可见的类型名。
+  buildCookieOverride() async {
+    if (kIsWeb) return null;
+    try {
+      final dir = await getApplicationSupportDirectory();
+      return apiClientProvider.overrideWith(
+        (ref) => ApiClient(
+          cookieJar: PersistCookieJar(
+            storage: FileStorage('${dir.path}/cookies'),
+          ),
+        ),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  final cookieOverride = await buildCookieOverride();
+
+  runApp(
+    ProviderScope(
+      overrides: [?cookieOverride],
+      child: const OrionTVApp(),
+    ),
+  );
 }
 
 /// OrionTV 应用根组件。
