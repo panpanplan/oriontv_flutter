@@ -1,10 +1,10 @@
 # OrionTV Flutter 📺
 
-OrionTV 的 **Flutter 重写版**，在复刻原版 React Native TVOS 全部功能的基础上，将播放器扩展到 **Android TV / iOS / macOS / Windows / Linux / Web** 六端。
+OrionTV 的 **Flutter 重写版**：在复刻 React Native TVOS 原版（OrionTV）全部功能的基础上，将播放器扩展到 **Android TV / iOS / macOS / Windows / Linux / Web** 六端。
 
-本目录是独立工程，与仓库根目录的 React Native 版本并行存在，两者共享同一套后端 API（[MoonTV](https://github.com/senshinya/MoonTV)）。
+本项目是一个**独立项目**——由 React Native TVOS 原版（OrionTV）迁移、用 Flutter 重写而来，现已成为**独立仓库**（[panpanplan/oriontv_flutter](https://github.com/panplan/oriontv_flutter)）单独维护。它与原版**共享同一套后端 API**（[MoonTV](https://github.com/senshinya/MoonTV)），但代码、构建与发布流程相互独立。
 
-> **平台说明**：Flutter 版目前覆盖 Android TV、iOS、macOS、Windows、Linux、Web；**暂不支持 Apple TV**（Flutter 官方尚未提供 tvOS 平台支持，本工程的 iOS target 仅为 iPhone/iPad）。需要 Apple TV 时请使用仓库根目录的 React Native 版本。
+> **平台说明**：Flutter 版目前覆盖 Android TV、iOS、macOS、Windows、Linux、Web；**暂不支持 Apple TV**（Flutter 官方尚未提供 tvOS 平台支持，本工程的 iOS target 仅为 iPhone/iPad）。需要 Apple TV 时请使用 React Native 原版。
 
 ## ✨ 功能特性
 
@@ -166,6 +166,7 @@ OrionTV 仅作为视频搜索工具，不存储、上传或分发任何视频内
 
 本项目受到以下开源项目的启发：
 
+- [OrionTV](https://github.com/orion-lib/OrionTV) - 原版 React Native TVOS 播放器，本项目由其迁移并用 Flutter 重写
 - [MoonTV](https://github.com/senshinya/MoonTV) - 一个基于 Next.js 的视频聚合应用
 - [LibreTV](https://github.com/LibreSpark/LibreTV) - 一个开源的视频流媒体应用
 
