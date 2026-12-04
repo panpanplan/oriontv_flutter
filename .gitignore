@@ -46,3 +46,6 @@ app.*.map.json
 
 # Local session/cookie data
 .cookies/
+# 忽略 .trae 下的本地 IDE 文件，但放行 skills/（团队共享的项目 skill）
+.trae/*
+!.trae/skills/
