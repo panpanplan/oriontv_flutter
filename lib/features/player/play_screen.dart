@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
+import 'package:window_manager/window_manager.dart';
 
 import '../../core/router/app_router.dart';
 import '../../core/theme/app_theme.dart';
@@ -10,6 +12,18 @@ import '../player/video_player_view.dart';
 import 'modals/episode_selection_modal.dart';
 import 'modals/source_selection_modal.dart';
 import 'modals/speed_selection_modal.dart';
+
+/// 是否为原生桌面平台（macOS / Windows / Linux）。
+///
+/// 这些平台需要窗口级全屏按钮；Web / 移动端不走此分支。
+bool get _isDesktopPlatform {
+  if (kIsWeb) return false;
+  return const [
+    TargetPlatform.macOS,
+    TargetPlatform.windows,
+    TargetPlatform.linux,
+  ].contains(defaultTargetPlatform);
+}
 
 /// 播放页。
 ///
@@ -38,6 +52,9 @@ class _PlayScreenState extends ConsumerState<PlayScreen> {
   final GlobalKey<VideoPlayerViewState> _playerKey =
       GlobalKey<VideoPlayerViewState>();
 
+  /// 桌面端窗口是否处于全屏状态（控制按钮图标切换用）。
+  bool _isFullscreen = false;
+
   @override
   void initState() {
     super.initState();
@@ -49,7 +66,9 @@ class _PlayScreenState extends ConsumerState<PlayScreen> {
     _registerPlayerHandlers();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(playerProvider.notifier).loadVideo(
+      ref
+          .read(playerProvider.notifier)
+          .loadVideo(
             source: widget.source,
             id: widget.id,
             title: widget.title,
@@ -61,23 +80,36 @@ class _PlayScreenState extends ConsumerState<PlayScreen> {
 
   void _registerPlayerHandlers() {
     final notifier = ref.read(playerProvider.notifier);
-    notifier.seekToHandler =
-        (positionMs) => _playerKey.currentState?.seekTo(positionMs);
-    notifier.togglePlayPauseHandler =
-        () => _playerKey.currentState?.togglePlayPause();
-    notifier.setRateHandler =
-        (rate) => _playerKey.currentState?.setPlaybackRate(rate);
+    notifier.seekToHandler = (positionMs) =>
+        _playerKey.currentState?.seekTo(positionMs);
+    notifier.togglePlayPauseHandler = () =>
+        _playerKey.currentState?.togglePlayPause();
+    notifier.setRateHandler = (rate) =>
+        _playerKey.currentState?.setPlaybackRate(rate);
   }
 
   @override
   void dispose() {
     WakelockPlus.disable();
+    // 退出播放页时恢复窗口非全屏，避免回到其它页面仍占满屏幕。
+    if (_isFullscreen) {
+      windowManager.setFullScreen(false);
+    }
     // 先注销控制器回调，避免离开后定时器 / 异步回调触碰已释放的控制器；
     // 再重置播放器状态（对应原版 `reset()`）。
     ref.read(playerProvider.notifier)
       ..clearHandlers()
       ..reset();
     super.dispose();
+  }
+
+  /// 切换桌面端窗口全屏。
+  Future<void> _toggleFullscreen() async {
+    final next = !_isFullscreen;
+    await windowManager.setFullScreen(next);
+    if (mounted) {
+      setState(() => _isFullscreen = next);
+    }
   }
 
   @override
@@ -87,103 +119,123 @@ class _PlayScreenState extends ConsumerState<PlayScreen> {
 
     return Scaffold(
       backgroundColor: Colors.black,
-      body: RemoteKeyListener(
-        onBack: () => _handleBack(playerState),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (episode != null)
-              VideoPlayerView(
-                key: _playerKey,
-                url: episode.url,
-                initialPositionMs: playerState.initialPosition,
-                introEndTimeMs: playerState.introEndTime,
-                playbackRate: playerState.playbackRate,
-                onStatusChanged: (status) {
-                  ref.read(playerProvider.notifier).handlePlaybackStatusUpdate(
-                        status,
-                      );
-                },
-                onError: (type, error) async {
-                  // 换源容错：播放失败时自动切换到其他可用源
-                  final switched = await ref
-                      .read(playerProvider.notifier)
-                      .handleVideoError(type, episode.url);
+      body: MouseRegion(
+        // 桌面端：鼠标移动时重置自动隐藏计时器，避免操作途中控制条消失
+        onHover: (_) =>
+            ref.read(remoteControlProvider.notifier).resetControlsTimer(),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          // 点击屏幕切换控制条显示（对应原版 onScreenPress）。
+          // 控制条按钮在更上层，点击按钮时手势竞技场由按钮胜出，
+          // 不会误触发此处的屏幕点击。
+          onTap: () => ref.read(remoteControlProvider.notifier).onScreenPress(),
+          child: RemoteKeyListener(
+            onBack: () => _handleBack(playerState),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (episode != null)
+                  VideoPlayerView(
+                    key: _playerKey,
+                    url: episode.url,
+                    initialPositionMs: playerState.initialPosition,
+                    introEndTimeMs: playerState.introEndTime,
+                    playbackRate: playerState.playbackRate,
+                    onStatusChanged: (status) {
+                      ref
+                          .read(playerProvider.notifier)
+                          .handlePlaybackStatusUpdate(status);
+                    },
+                    onError: (type, error) async {
+                      // 换源容错：播放失败时自动切换到其他可用源
+                      final switched = await ref
+                          .read(playerProvider.notifier)
+                          .handleVideoError(type, episode.url);
 
-                  if (!switched && mounted) {
-                    _showErrorDialog(type);
-                  }
-                },
-              )
-            else if (playerState.isLoading)
-              const Center(
-                child: CircularProgressIndicator(color: AppColors.primary),
-              )
-            else
-              const Center(
-                child: Text(
-                  '未找到可播放内容',
-                  style: TextStyle(color: AppColors.textSecondary),
-                ),
-              ),
+                      if (!switched && mounted) {
+                        _showErrorDialog(type);
+                      }
+                    },
+                  )
+                else if (playerState.isLoading)
+                  const Center(
+                    child: CircularProgressIndicator(color: AppColors.primary),
+                  )
+                else
+                  const Center(
+                    child: Text(
+                      '未找到可播放内容',
+                      style: TextStyle(color: AppColors.textSecondary),
+                    ),
+                  ),
 
-            // 顶部信息栏
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: _TopBar(
-                title: widget.title,
-                episodeIndex: playerState.currentEpisodeIndex,
-                totalEpisodes: playerState.episodes.length,
-              ),
+                // 顶部信息栏（含返回按钮），与底部控制条同步显隐
+                if (playerState.showControls)
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: _TopBar(
+                      title: widget.title,
+                      episodeIndex: playerState.currentEpisodeIndex,
+                      totalEpisodes: playerState.episodes.length,
+                      // 返回按钮直接退出播放页（不走键盘返回键的「先收起控制条」逻辑）
+                      onBack: () => AppNav.back(context),
+                    ),
+                  ),
+
+                // 控制条
+                if (playerState.showControls)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: PlayerControls(
+                      progress: playerState.progressPosition,
+                      durationMs: playerState.status.durationMillis,
+                      positionMs: playerState.status.positionMillis,
+                      introEndTimeMs: playerState.introEndTime,
+                      outroStartTimeMs: playerState.outroStartTime,
+                      playbackRate: playerState.playbackRate,
+                      hasNextEpisode:
+                          playerState.currentEpisodeIndex <
+                          playerState.episodes.length - 1,
+                      onTogglePlayPause: () =>
+                          ref.read(playerProvider.notifier).togglePlayPause(),
+                      onSeekBackward: () =>
+                          ref.read(playerProvider.notifier).seek(-20000),
+                      onSeekForward: () =>
+                          ref.read(playerProvider.notifier).seek(20000),
+                      onMarkIntroEnd: () =>
+                          ref.read(playerProvider.notifier).setIntroEndTime(),
+                      onMarkOutroStart: () =>
+                          ref.read(playerProvider.notifier).setOutroStartTime(),
+                      onPlayNextEpisode: () => ref
+                          .read(playerProvider.notifier)
+                          .playEpisode(playerState.currentEpisodeIndex + 1),
+                      onSelectEpisode: () => ref
+                          .read(playerProvider.notifier)
+                          .setShowEpisodeModal(true),
+                      onSelectSpeed: () => ref
+                          .read(playerProvider.notifier)
+                          .setShowSpeedModal(true),
+                      onSelectSource: () => ref
+                          .read(playerProvider.notifier)
+                          .setShowSourceModal(true),
+                      isFullscreen: _isFullscreen,
+                      onToggleFullscreen: _isDesktopPlatform
+                          ? _toggleFullscreen
+                          : null,
+                    ),
+                  ),
+
+                // 选集 / 换源 / 倍速弹窗
+                const EpisodeSelectionModal(),
+                const SourceSelectionModal(),
+                const SpeedSelectionModal(),
+              ],
             ),
-
-            // 控制条
-            if (playerState.showControls)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: PlayerControls(
-                  progress: playerState.progressPosition,
-                  durationMs: playerState.status.durationMillis,
-                  positionMs: playerState.status.positionMillis,
-                  introEndTimeMs: playerState.introEndTime,
-                  outroStartTimeMs: playerState.outroStartTime,
-                  playbackRate: playerState.playbackRate,
-                  hasNextEpisode: playerState.currentEpisodeIndex <
-                      playerState.episodes.length - 1,
-                  onTogglePlayPause: () =>
-                      ref.read(playerProvider.notifier).togglePlayPause(),
-                  onSeekBackward: () => ref
-                      .read(playerProvider.notifier)
-                      .seek(-20000),
-                  onSeekForward: () =>
-                      ref.read(playerProvider.notifier).seek(20000),
-                  onMarkIntroEnd: () =>
-                      ref.read(playerProvider.notifier).setIntroEndTime(),
-                  onMarkOutroStart: () =>
-                      ref.read(playerProvider.notifier).setOutroStartTime(),
-                  onPlayNextEpisode: () => ref
-                      .read(playerProvider.notifier)
-                      .playEpisode(playerState.currentEpisodeIndex + 1),
-                  onSelectEpisode: () => ref
-                      .read(playerProvider.notifier)
-                      .setShowEpisodeModal(true),
-                  onSelectSpeed: () =>
-                      ref.read(playerProvider.notifier).setShowSpeedModal(true),
-                  onSelectSource: () => ref
-                      .read(playerProvider.notifier)
-                      .setShowSourceModal(true),
-                ),
-              ),
-
-            // 选集 / 换源 / 倍速弹窗
-            const EpisodeSelectionModal(),
-            const SourceSelectionModal(),
-            const SpeedSelectionModal(),
-          ],
+          ),
         ),
       ),
     );
@@ -223,11 +275,13 @@ class _TopBar extends StatelessWidget {
     required this.title,
     required this.episodeIndex,
     required this.totalEpisodes,
+    required this.onBack,
   });
 
   final String title;
   final int episodeIndex;
   final int totalEpisodes;
+  final VoidCallback onBack;
 
   @override
   Widget build(BuildContext context) {
@@ -237,14 +291,17 @@ class _TopBar extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [
-            Colors.black.withValues(alpha: 0.7),
-            Colors.transparent,
-          ],
+          colors: [Colors.black.withValues(alpha: 0.7), Colors.transparent],
         ),
       ),
       child: Row(
         children: [
+          IconButton(
+            icon: const Icon(Icons.arrow_back, color: Colors.white),
+            tooltip: '返回',
+            onPressed: onBack,
+          ),
+          const SizedBox(width: 4),
           Expanded(
             child: Text(
               title,

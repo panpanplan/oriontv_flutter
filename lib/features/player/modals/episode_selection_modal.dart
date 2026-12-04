@@ -40,6 +40,8 @@ class _EpisodeSelectionModalState extends ConsumerState<EpisodeSelectionModal> {
     return AppSidePanel(
       visible: player.showEpisodeModal,
       title: '选择剧集',
+      onClose: () =>
+          ref.read(playerProvider.notifier).setShowEpisodeModal(false),
       child: Column(
         children: [
           if (episodes.length > episodeGroupSize)
@@ -48,7 +50,11 @@ class _EpisodeSelectionModalState extends ConsumerState<EpisodeSelectionModal> {
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 children: [
-                  for (var groupIndex = 0; groupIndex < groupCount; groupIndex++)
+                  for (
+                    var groupIndex = 0;
+                    groupIndex < groupCount;
+                    groupIndex++
+                  )
                     Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 4,
@@ -59,9 +65,8 @@ class _EpisodeSelectionModalState extends ConsumerState<EpisodeSelectionModal> {
                             '${groupIndex * episodeGroupSize + 1}-${((groupIndex + 1) * episodeGroupSize).clamp(0, episodes.length)}',
                         isSelected: _selectedGroup == groupIndex,
                         textStyle: const TextStyle(fontSize: 12),
-                        onPressed: () => setState(
-                          () => _selectedGroup = groupIndex,
-                        ),
+                        onPressed: () =>
+                            setState(() => _selectedGroup = groupIndex),
                       ),
                     ),
                 ],

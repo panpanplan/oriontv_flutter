@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'core/responsive/device_type.dart';
 import 'core/responsive/responsive_config.dart';
@@ -41,6 +42,11 @@ import 'features/update/update_provider.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // 初始化桌面窗口管理（用于播放页全屏切换），仅原生桌面端生效。
+  if (!kIsWeb) {
+    await windowManager.ensureInitialized();
+  }
+
   // 注册 fvp，使 video_player 覆盖 Windows / Linux 等全部目标平台
   registerFvp();
 
@@ -69,10 +75,7 @@ Future<void> main() async {
   final cookieOverride = await buildCookieOverride();
 
   runApp(
-    ProviderScope(
-      overrides: [?cookieOverride],
-      child: const OrionTVApp(),
-    ),
+    ProviderScope(overrides: [?cookieOverride], child: const OrionTVApp()),
   );
 }
 
@@ -138,9 +141,8 @@ class _OrionTVAppState extends ConsumerState<OrionTVApp> {
         ),
         GoRoute(
           path: AppRouter.search,
-          builder: (context, state) => SearchScreen(
-            initialQuery: state.uri.queryParameters['q'],
-          ),
+          builder: (context, state) =>
+              SearchScreen(initialQuery: state.uri.queryParameters['q']),
         ),
         GoRoute(
           path: AppRouter.live,
@@ -202,7 +204,8 @@ class _OrionTVAppState extends ConsumerState<OrionTVApp> {
 
     final update = ref.read(updateProvider);
     const checkInterval = Duration(hours: 12);
-    final elapsed = DateTime.now().millisecondsSinceEpoch - update.lastCheckTime;
+    final elapsed =
+        DateTime.now().millisecondsSinceEpoch - update.lastCheckTime;
     if (elapsed < checkInterval.inMilliseconds) return;
 
     await ref.read(updateProvider.notifier).checkForUpdate(silent: true);

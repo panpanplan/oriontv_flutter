@@ -126,9 +126,7 @@ class VideoPlayerViewState extends ConsumerState<VideoPlayerView> {
 
     if (widget.url.isEmpty) return;
 
-    final controller = VideoPlayerController.networkUrl(
-      Uri.parse(widget.url),
-    );
+    final controller = VideoPlayerController.networkUrl(Uri.parse(widget.url));
 
     controller.addListener(_onControllerUpdate);
 
@@ -356,6 +354,8 @@ class PlayerControls extends ConsumerWidget {
     this.outroStartTimeMs,
     this.playbackRate = 1.0,
     this.hasNextEpisode = false,
+    this.isFullscreen = false,
+    this.onToggleFullscreen,
   });
 
   final VoidCallback onTogglePlayPause;
@@ -401,6 +401,12 @@ class PlayerControls extends ConsumerWidget {
   /// 是否还有下一集。
   final bool hasNextEpisode;
 
+  /// 桌面端窗口是否已全屏（用于切换图标）。
+  final bool isFullscreen;
+
+  /// 切换桌面端窗口全屏；为 null 时不显示全屏按钮。
+  final VoidCallback? onToggleFullscreen;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return Container(
@@ -409,10 +415,7 @@ class PlayerControls extends ConsumerWidget {
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [
-            Colors.transparent,
-            Colors.black.withValues(alpha: 0.75),
-          ],
+          colors: [Colors.transparent, Colors.black.withValues(alpha: 0.75)],
         ),
       ),
       child: Column(
@@ -445,19 +448,23 @@ class PlayerControls extends ConsumerWidget {
                     value: progress.clamp(0.0, 1.0),
                     minHeight: 4,
                     backgroundColor: Colors.white24,
-                    valueColor:
-                        const AlwaysStoppedAnimation(AppColors.primary),
+                    valueColor: const AlwaysStoppedAnimation(AppColors.primary),
                   ),
                 ),
               ),
               const SizedBox(width: 24),
               Text(
                 '${_formatDuration(positionMs)} / ${_formatDuration(durationMs)}',
-                style: const TextStyle(
-                  color: AppColors.darkText,
-                  fontSize: 13,
-                ),
+                style: const TextStyle(color: AppColors.darkText, fontSize: 13),
               ),
+              if (onToggleFullscreen != null) ...[
+                const SizedBox(width: 12),
+                _ControlButton(
+                  icon: isFullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
+                  onPressed: onToggleFullscreen!,
+                  semanticLabel: isFullscreen ? '退出全屏' : '全屏',
+                ),
+              ],
             ],
           ),
           if (hasMediaButtons) ...[
@@ -500,8 +507,7 @@ class PlayerControls extends ConsumerWidget {
                   _MediaButton(
                     icon: LucideIcons.gauge,
                     semanticLabel: '播放速度',
-                    timeLabel:
-                        playbackRate != 1.0 ? '${playbackRate}x' : null,
+                    timeLabel: playbackRate != 1.0 ? '${playbackRate}x' : null,
                     onPressed: onSelectSpeed!,
                   ),
                 if (onSelectSource != null)
@@ -588,8 +594,10 @@ class _MediaButton extends StatelessWidget {
                 top: 2,
                 right: -2,
                 child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 1,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.black.withValues(alpha: 0.6),
                     borderRadius: BorderRadius.circular(3),

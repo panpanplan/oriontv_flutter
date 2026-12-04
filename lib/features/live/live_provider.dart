@@ -76,8 +76,9 @@ class LiveState {
       currentChannelIndex: currentChannelIndex ?? this.currentChannelIndex,
       loading: loading ?? this.loading,
       channelListVisible: channelListVisible ?? this.channelListVisible,
-      channelTitle:
-          clearChannelTitle ? null : (channelTitle ?? this.channelTitle),
+      channelTitle: clearChannelTitle
+          ? null
+          : (channelTitle ?? this.channelTitle),
     );
   }
 }
@@ -100,17 +101,31 @@ class LiveNotifier extends Notifier<LiveState> {
 
   /// 加载频道列表。
   ///
-  /// 对应原 TS 版 `app/live.tsx:41-63` 的 `loadChannels()`。
+  /// 对应原 TS 版 `app/live.tsx:41-63` 的 `loadChannels()`，并在此基础上
+  /// 支持**多条直播源**：设置里 `m3uUrl` 可存放多行地址（每行一条），
+  /// 此处按行拆分后并行拉取，再把所有频道合并到一个列表。
   ///
-  /// M3U 地址为空时直接返回；拉取失败时 [M3uParser.fetchAndParse]
-  /// 返回空列表（与原实现一致，不抛错）。
+  /// 地址全为空时直接返回；拉取失败时 [M3uParser.fetchAndParse]
+  /// 返回空列表（与原实现一致，不抛错），不影响其他源。
   Future<void> loadChannels() async {
     final m3uUrl = ref.read(settingsProvider).m3uUrl;
     if (m3uUrl.isEmpty) return;
 
+    // 按行拆分，去除空白行；单条地址（无换行）时只有一个元素。
+    final urls = m3uUrl
+        .split(RegExp(r'\r?\n'))
+        .map((line) => line.trim())
+        .where((line) => line.isNotEmpty)
+        .toList();
+    if (urls.isEmpty) return;
+
     state = state.copyWith(loading: true);
 
-    final channels = await M3uParser.fetchAndParse(m3uUrl);
+    // 并行拉取所有源，结果顺序与输入一致，再按序合并。
+    final results = await Future.wait(
+      urls.map((url) => M3uParser.fetchAndParse(url)),
+    );
+    final channels = [for (final list in results) ...list];
 
     final grouped = <String, List<Channel>>{};
     for (final channel in channels) {

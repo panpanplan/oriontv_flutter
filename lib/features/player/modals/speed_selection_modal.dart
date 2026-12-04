@@ -40,6 +40,7 @@ class SpeedSelectionModal extends ConsumerWidget {
       visible: player.showSpeedModal,
       title: '播放速度',
       width: 500,
+      onClose: () => ref.read(playerProvider.notifier).setShowSpeedModal(false),
       child: GridView.count(
         crossAxisCount: 3,
         mainAxisSpacing: 8,

@@ -88,6 +88,8 @@ class AppSidePanel extends StatelessWidget {
     required this.child,
     this.width = 600,
     this.padding = const EdgeInsets.all(20),
+    this.onClose,
+    this.scrimColor = const Color(0x66000000),
   });
 
   final bool visible;
@@ -96,36 +98,54 @@ class AppSidePanel extends StatelessWidget {
   final double width;
   final EdgeInsetsGeometry padding;
 
+  /// 点击遮罩空白处时的回调（用于关闭面板）。
+  final VoidCallback? onClose;
+
+  /// 遮罩颜色。
+  final Color scrimColor;
+
   @override
   Widget build(BuildContext context) {
     if (!visible) return const SizedBox.shrink();
 
     return SizedBox.expand(
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          Container(
-            width: width,
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.85),
-            ),
-            padding: padding,
-            child: Column(
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
+      // 遮罩层：点击空白处关闭面板
+      child: GestureDetector(
+        onTap: onClose,
+        behavior: HitTestBehavior.opaque,
+        child: ColoredBox(
+          color: scrimColor,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              // 拦截面板内点击，避免冒泡到遮罩导致关闭
+              GestureDetector(
+                onTap: () {},
+                child: Container(
+                  width: width,
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.85),
+                  ),
+                  padding: padding,
+                  child: Column(
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Expanded(child: child),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 12),
-                Expanded(child: child),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

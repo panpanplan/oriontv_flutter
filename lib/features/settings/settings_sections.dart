@@ -100,12 +100,16 @@ class SettingsUrlInput extends StatefulWidget {
     required this.focusNode,
     required this.placeholder,
     required this.onChanged,
+    this.maxLines = 1,
   });
 
   final TextEditingController controller;
   final FocusNode focusNode;
   final String placeholder;
   final ValueChanged<String> onChanged;
+
+  /// 输入框最大行数。>1 时为多行输入（直播源可粘贴多条地址）。
+  final int maxLines;
 
   @override
   State<SettingsUrlInput> createState() => _SettingsUrlInputState();
@@ -136,9 +140,13 @@ class _SettingsUrlInputState extends State<SettingsUrlInput> {
 
   @override
   Widget build(BuildContext context) {
+    final multiline = widget.maxLines != 1;
     return Container(
-      height: 50,
-      alignment: Alignment.center,
+      height: multiline ? null : 50,
+      alignment: multiline ? Alignment.topLeft : Alignment.center,
+      constraints: multiline
+          ? const BoxConstraints(minHeight: 50, maxHeight: 160)
+          : null,
       decoration: BoxDecoration(
         color: const Color(0xFF3A3A3C),
         borderRadius: BorderRadius.circular(8),
@@ -153,12 +161,20 @@ class _SettingsUrlInputState extends State<SettingsUrlInput> {
         onChanged: widget.onChanged,
         autocorrect: false,
         enableSuggestions: false,
-        textInputAction: TextInputAction.done,
+        maxLines: widget.maxLines,
+        minLines: multiline ? 3 : 1,
+        // 多行时回车换行；单行时回车为「完成」
+        textInputAction: multiline
+            ? TextInputAction.newline
+            : TextInputAction.done,
         style: const TextStyle(color: Colors.white, fontSize: 16),
         decoration: InputDecoration(
           isDense: true,
           border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 15),
+          contentPadding: EdgeInsets.symmetric(
+            horizontal: 15,
+            vertical: multiline ? 12 : 0,
+          ),
           hintText: widget.placeholder,
           hintStyle: const TextStyle(color: Color(0xFF888888)),
         ),
@@ -198,8 +214,9 @@ class _ApiConfigSectionState extends ConsumerState<ApiConfigSection> {
   @override
   void initState() {
     super.initState();
-    _controller =
-        TextEditingController(text: ref.read(settingsProvider).apiBaseUrl);
+    _controller = TextEditingController(
+      text: ref.read(settingsProvider).apiBaseUrl,
+    );
     _focusNode = FocusNode()..addListener(_onFocusChanged);
   }
 
@@ -229,7 +246,8 @@ class _ApiConfigSectionState extends ConsumerState<ApiConfigSection> {
       (prev, next) => _syncController(next),
     );
 
-    final subtitle = (!widget.hideDescription &&
+    final subtitle =
+        (!widget.hideDescription &&
             settings.remoteInputEnabled &&
             remote.serverUrl != null)
         ? '用手机访问 ${remote.serverUrl}，可远程输入'
@@ -278,8 +296,7 @@ class LiveStreamSection extends ConsumerStatefulWidget {
   final ValueChanged<String> onFocusSection;
 
   @override
-  ConsumerState<LiveStreamSection> createState() =>
-      _LiveStreamSectionState();
+  ConsumerState<LiveStreamSection> createState() => _LiveStreamSectionState();
 }
 
 class _LiveStreamSectionState extends ConsumerState<LiveStreamSection> {
@@ -289,8 +306,9 @@ class _LiveStreamSectionState extends ConsumerState<LiveStreamSection> {
   @override
   void initState() {
     super.initState();
-    _controller =
-        TextEditingController(text: ref.read(settingsProvider).m3uUrl);
+    _controller = TextEditingController(
+      text: ref.read(settingsProvider).m3uUrl,
+    );
     _focusNode = FocusNode()..addListener(_onFocusChanged);
   }
 
@@ -332,11 +350,17 @@ class _LiveStreamSectionState extends ConsumerState<LiveStreamSection> {
           SettingsUrlInput(
             controller: _controller,
             focusNode: _focusNode,
-            placeholder: '输入 M3U 直播源地址',
+            maxLines: 5,
+            placeholder: '每行一条 M3U 直播源地址，多条自动合并',
             onChanged: (value) {
               ref.read(settingsProvider.notifier).setM3uUrl(value);
               widget.onChanged();
             },
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            '支持粘贴多条地址，每行一条；进入直播页时会全部加载并合并频道列表。',
+            style: TextStyle(color: Color(0xFF888888), fontSize: 12),
           ),
         ],
       ),
@@ -430,10 +454,7 @@ class RemoteInputSection extends ConsumerWidget {
                         : const Color(0xFFFF6B6B),
                   ),
                   if (remote.serverUrl != null)
-                    _StatusRow(
-                      label: '访问地址：',
-                      value: remote.serverUrl!,
-                    ),
+                    _StatusRow(label: '访问地址：', value: remote.serverUrl!),
                   if (remote.error != null)
                     _StatusRow(
                       label: '错误：',
@@ -452,11 +473,7 @@ class RemoteInputSection extends ConsumerWidget {
 
 /// 状态行。
 class _StatusRow extends StatelessWidget {
-  const _StatusRow({
-    required this.label,
-    required this.value,
-    this.valueColor,
-  });
+  const _StatusRow({required this.label, required this.value, this.valueColor});
 
   final String label;
   final String value;

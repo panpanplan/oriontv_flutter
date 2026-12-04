@@ -21,6 +21,8 @@ class SourceSelectionModal extends ConsumerWidget {
     return AppSidePanel(
       visible: player.showSourceModal,
       title: '选择播放源',
+      onClose: () =>
+          ref.read(playerProvider.notifier).setShowSourceModal(false),
       child: GridView.count(
         crossAxisCount: 3,
         mainAxisSpacing: 8,
@@ -53,7 +55,9 @@ class SourceSelectionModal extends ConsumerWidget {
           ? playerState.status.positionMillis
           : null;
 
-      await ref.read(playerProvider.notifier).loadVideo(
+      await ref
+          .read(playerProvider.notifier)
+          .loadVideo(
             source: item.source,
             id: item.id.toString(),
             episodeIndex: playerState.currentEpisodeIndex,
