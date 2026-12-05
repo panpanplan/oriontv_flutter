@@ -30,6 +30,14 @@ class AppRouter {
 /// 路由辅助方法。
 ///
 /// 封装带参数的导航调用，避免各处重复拼装 query 参数。
+///
+/// ## 跳转语义
+///
+/// - [push]：压入导航栈。用于「从某个页面进入另一个页面」，
+///   这样系统返回键会回到上一个页面。原版 RN 用的是
+///   `router.push({ pathname, params })`，语义一致。
+/// - [go]：替换整个导航栈。用于「切换标签页」或「回到首页」，
+///   此时返回键不应该逐级回退。
 class AppNav {
   const AppNav._();
 
@@ -37,7 +45,7 @@ class AppNav {
   static GoRouter of(BuildContext context) =>
       GoRouter.of(context);
 
-  /// 跳转首页。
+  /// 跳转首页（替换导航栈）。
   static void goHome(BuildContext context) {
     of(context).go(AppRouter.home);
   }
@@ -49,7 +57,7 @@ class AppNav {
     required String q,
     String? id,
   }) {
-    of(context).go(
+    of(context).push(
       Uri(
         path: AppRouter.detail,
         queryParameters: {
@@ -70,7 +78,7 @@ class AppNav {
     required String title,
     int? position,
   }) {
-    of(context).go(
+    of(context).push(
       Uri(
         path: AppRouter.play,
         queryParameters: {
@@ -86,7 +94,7 @@ class AppNav {
 
   /// 跳转搜索页。
   static void search(BuildContext context, {String? query}) {
-    of(context).go(
+    of(context).push(
       Uri(
         path: AppRouter.search,
         queryParameters: query == null ? null : {'q': query},
@@ -96,17 +104,17 @@ class AppNav {
 
   /// 跳转直播页。
   static void live(BuildContext context) {
-    of(context).go(AppRouter.live);
+    of(context).push(AppRouter.live);
   }
 
   /// 跳转收藏页。
   static void favorites(BuildContext context) {
-    of(context).go(AppRouter.favorites);
+    of(context).push(AppRouter.favorites);
   }
 
   /// 跳转设置页。
   static void settings(BuildContext context) {
-    of(context).go(AppRouter.settings);
+    of(context).push(AppRouter.settings);
   }
 
   /// 返回上一页。
