@@ -2,6 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/models/api_models.dart';
 import '../../data/providers/data_providers.dart';
+import '../../data/storage/managers.dart';
+import '../auth/auth_provider.dart';
+import '../bootstrap/bootstrap_provider.dart';
 
 /// 首页内容条目。
 ///
@@ -213,7 +216,18 @@ final homeProvider = NotifierProvider<HomeNotifier, HomeState>(HomeNotifier.new)
 /// 首页控制器。
 class HomeNotifier extends Notifier<HomeState> {
   @override
-  HomeState build() => const HomeState();
+  HomeState build() {
+    // 登录成功后重新拉取：启动时未登录读不到服务端的播放记录，
+    // 等用户登录完必须刷新，否则「最近播放」会一直空着。
+    ref.listen<bool>(authProvider.select((s) => s.isLoggedIn), (prev, next) {
+      // 首次加载（state.loading 为 true）时已经在等待启动流程，
+      // 不必重复触发。
+      if (next && prev != true && !state.loading) {
+        fetchInitialData();
+      }
+    });
+    return const HomeState();
+  }
 
   /// 首次加载数据。
   Future<void> fetchInitialData() async {
@@ -226,6 +240,11 @@ class HomeNotifier extends Notifier<HomeState> {
     );
 
     try {
+      // 先等启动流程完成（对应原版 `fetchInitialData` 开头的
+      // `await checkLoginStatus()`）：服务器配置决定存储后端，
+      // 未登录时服务端记录读不到，此时加载只会拿到空数据。
+      await ref.read(appBootstrapProvider.future);
+
       if (state.selectedCategory.isRecord) {
         await _loadRecords();
       } else {
@@ -262,6 +281,20 @@ class HomeNotifier extends Notifier<HomeState> {
 
   /// 加载播放记录。
   Future<void> _loadRecords() async {
+    // 原版 `homeStore.loadMoreData()`：服务端存储模式下未登录时
+    // 直接把列表置空，不报错——避免刚启动就弹出「加载失败」。
+    final isServerBackend =
+        ref.read(storageBackendProvider) == StorageBackend.server;
+    if (isServerBackend && !ref.read(authProvider).isLoggedIn) {
+      state = state.copyWith(
+        contentData: const [],
+        loading: false,
+        loadingMore: false,
+        hasMore: false,
+      );
+      return;
+    }
+
     final playRecordManager = ref.read(playRecordManagerProvider);
     final records = await playRecordManager.getAll();
 

@@ -15,8 +15,8 @@ import 'core/theme/app_theme.dart';
 import 'core/widgets/app_toast.dart';
 import 'data/api/api_client.dart';
 import 'data/providers/data_providers.dart';
-import 'features/auth/auth_provider.dart';
 import 'features/auth/login_modal.dart';
+import 'features/bootstrap/bootstrap_provider.dart';
 import 'features/detail/detail_screen.dart';
 import 'features/favorites/favorites_screen.dart';
 import 'features/home/home_screen.dart';
@@ -186,16 +186,13 @@ class _OrionTVAppState extends ConsumerState<OrionTVApp> {
   /// 载入设置 → 初始化更新存储 → 检查登录 → 自动检查更新 →
   /// 按设置启停远程控制服务。
   Future<void> _initialize() async {
-    await ref.read(storageInitializerProvider.future);
+    // 存储就绪 → 载入设置 → 检查登录态，统一由启动流程负责。
+    // 首页等页面复用同一份 Future，不会重复初始化。
+    await ref.read(appBootstrapProvider.future);
 
-    await ref.read(settingsProvider.notifier).loadSettings();
     await ref.read(updateProvider.notifier).init();
 
     final settings = ref.read(settingsProvider);
-
-    if (settings.apiBaseUrl.isNotEmpty) {
-      await ref.read(authProvider.notifier).checkLoginStatus();
-    }
 
     await _syncRemoteControlServer(settings.remoteInputEnabled);
     await _maybeAutoCheckUpdate();
