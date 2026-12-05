@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'core/responsive/device_type.dart';
+import 'core/responsive/platform_capabilities.dart';
 import 'core/responsive/responsive_config.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
@@ -43,12 +44,23 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // 初始化桌面窗口管理（用于播放页全屏切换），仅原生桌面端生效。
-  if (!kIsWeb) {
+  //
+  // 注意：不能用 `!kIsWeb` 判断 —— window_manager 没有 Android / iOS 实现，
+  // 在移动端调用 ensureInitialized() 会抛 MissingPluginException，
+  // 中断 main() 导致 runApp 从未执行（表现为启动后白屏）。
+  if (isDesktopPlatform) {
     await windowManager.ensureInitialized();
   }
 
   // 注册 fvp，使 video_player 覆盖 Windows / Linux 等全部目标平台
   registerFvp();
+
+  // 预探测平台能力（Android TV / 触摸屏），并在 runApp 前注入 Provider。
+  //
+  // 必须在首帧前完成：设备类型依赖这组能力（触屏平板横屏判为 tablet 而非 tv），
+  // 若留到 Provider 内异步探测，首帧会按「无触屏」把宽屏平板误判为 tv，
+  // 渲染出没有导航容器的 TV 布局，探测完成后才跳回平板布局（可见的布局闪跳）。
+  final capabilities = await PlatformCapabilities.detect();
 
   // 构建把 Cookie 持久化目录指向应用支持目录的 Provider override，
   // 避免 PersistCookieJar 默认落在当前工作目录（开发时即项目根的 .cookies/）。
@@ -75,7 +87,14 @@ Future<void> main() async {
   final cookieOverride = await buildCookieOverride();
 
   runApp(
-    ProviderScope(overrides: [?cookieOverride], child: const OrionTVApp()),
+    ProviderScope(
+      overrides: [
+        ?cookieOverride,
+        // 注入已探测好的平台能力，使首帧即得到正确的设备类型。
+        platformCapabilitiesProvider.overrideWithValue(AsyncData(capabilities)),
+      ],
+      child: const OrionTVApp(),
+    ),
   );
 }
 

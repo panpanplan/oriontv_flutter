@@ -249,14 +249,20 @@ class _TabletSidebarNavigator extends ConsumerWidget {
                         ),
                       ),
                       if (!collapsed)
-                        const Padding(
-                          padding: EdgeInsets.only(left: 8),
-                          child: Text(
-                            'OrionTV',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.primary,
+                        // 用 Expanded + 省略号约束标题宽度，避免长标题
+                        // 在固定宽度的侧边栏中触发 RenderFlex 溢出。
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 8),
+                            child: Text(
+                              'OrionTV',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.primary,
+                              ),
                             ),
                           ),
                         ),
@@ -350,17 +356,24 @@ class _SidebarItem extends StatelessWidget {
               color: isActive ? AppColors.primary : AppColors.textSecondary,
             ),
             if (!collapsed)
-              Padding(
-                padding: const EdgeInsets.only(left: 8),
-                child: Text(
-                  item.label,
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: isActive
-                        ? AppColors.primary
-                        : AppColors.textSecondary,
-                    fontWeight:
-                        isActive ? FontWeight.w600 : FontWeight.w500,
+              // 用 Expanded + 省略号约束文字宽度：侧边栏宽度固定，
+              // 而「设置」等标签在部分字体缩放下可能超出剩余空间，
+              // 直接放任会触发 RenderFlex 溢出。
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 8),
+                  child: Text(
+                    item.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: isActive
+                          ? AppColors.primary
+                          : AppColors.textSecondary,
+                      fontWeight:
+                          isActive ? FontWeight.w600 : FontWeight.w500,
+                    ),
                   ),
                 ),
               ),

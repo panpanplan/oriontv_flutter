@@ -1,9 +1,9 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../../core/responsive/platform_capabilities.dart';
 import '../../core/router/app_router.dart';
 import '../../core/theme/app_theme.dart';
 import '../player/player_provider.dart';
@@ -12,18 +12,6 @@ import '../player/video_player_view.dart';
 import 'modals/episode_selection_modal.dart';
 import 'modals/source_selection_modal.dart';
 import 'modals/speed_selection_modal.dart';
-
-/// 是否为原生桌面平台（macOS / Windows / Linux）。
-///
-/// 这些平台需要窗口级全屏按钮；Web / 移动端不走此分支。
-bool get _isDesktopPlatform {
-  if (kIsWeb) return false;
-  return const [
-    TargetPlatform.macOS,
-    TargetPlatform.windows,
-    TargetPlatform.linux,
-  ].contains(defaultTargetPlatform);
-}
 
 /// 播放页。
 ///
@@ -223,7 +211,7 @@ class _PlayScreenState extends ConsumerState<PlayScreen> {
                           .read(playerProvider.notifier)
                           .setShowSourceModal(true),
                       isFullscreen: _isFullscreen,
-                      onToggleFullscreen: _isDesktopPlatform
+                      onToggleFullscreen: isDesktopPlatform
                           ? _toggleFullscreen
                           : null,
                     ),

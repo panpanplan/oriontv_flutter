@@ -52,6 +52,69 @@ void main() {
       // 关键：平台能力探测结果保持 false，不会走 Android TV 专属交互
       expect(Breakpoints.fromWidth(1366, isTvPlatform: true), DeviceType.tv);
     });
+
+    test('带触摸屏的平板横屏判为 tablet，不判为 TV', () {
+      // Android 平板（BTK W00 等）横屏逻辑宽度约 1173dp，超过 tvMin=1024，
+      // 但设备具备真实触摸屏：TV 布局不提供导航容器（无侧边栏 / 底部 Tab），
+      // 只能靠 D-pad 遥控器操作，触摸用户无法使用 → 必须落到 tablet。
+      expect(
+        Breakpoints.fromWidth(1173,
+            isTvPlatform: false, hasTouchscreen: true),
+        DeviceType.tablet,
+      );
+      // iPad Pro 横屏同理（iOS 恒有触摸）。
+      expect(
+        Breakpoints.fromWidth(1366,
+            isTvPlatform: false, hasTouchscreen: true),
+        DeviceType.tablet,
+      );
+    });
+
+    test('带触摸屏的手机宽度不足 tabletMin 时仍判为 mobile', () {
+      expect(
+        Breakpoints.fromWidth(700,
+            isTvPlatform: false, hasTouchscreen: true),
+        DeviceType.mobile,
+      );
+      expect(
+        Breakpoints.fromWidth(320,
+            isTvPlatform: false, hasTouchscreen: true),
+        DeviceType.mobile,
+      );
+      // 达到 tabletMin 后进入平板区间（侧边栏）。
+      expect(
+        Breakpoints.fromWidth(768,
+            isTvPlatform: false, hasTouchscreen: true),
+        DeviceType.tablet,
+      );
+    });
+
+    test('触屏能力不覆盖 Android TV 平台判定', () {
+      // 真正的 Android TV 即使带触摸屏特性，仍按 tv 处理（遥控器优先）。
+      expect(
+        Breakpoints.fromWidth(1173,
+            isTvPlatform: true, hasTouchscreen: true),
+        DeviceType.tv,
+      );
+      expect(
+        Breakpoints.fromWidth(1920,
+            isTvPlatform: true, hasTouchscreen: true),
+        DeviceType.tv,
+      );
+    });
+
+    test('无触屏的宽屏（桌面端）仍按 tv 处理', () {
+      expect(
+        Breakpoints.fromWidth(1920,
+            isTvPlatform: false, hasTouchscreen: false),
+        DeviceType.tv,
+      );
+      expect(
+        Breakpoints.fromWidth(1024,
+            isTvPlatform: false, hasTouchscreen: false),
+        DeviceType.tv,
+      );
+    });
   });
 
   group('DeviceUtils.minTouchTargetSize', () {

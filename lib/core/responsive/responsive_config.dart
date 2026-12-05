@@ -107,6 +107,8 @@ final responsiveConfigProvider = Provider<ResponsiveConfig>((ref) {
   final deviceType = Breakpoints.fromWidth(
     size.width,
     isTvPlatform: capabilities?.isAndroidTv ?? false,
+    // 触屏能力探测失败时按无触摸处理（保守回退到宽度断点）。
+    hasTouchscreen: capabilities?.hasTouchscreen ?? false,
   );
 
   return buildResponsiveConfig(

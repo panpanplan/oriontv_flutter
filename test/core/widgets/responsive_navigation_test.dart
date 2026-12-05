@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:oriontv_flutter/core/responsive/platform_capabilities.dart';
+import 'package:oriontv_flutter/core/responsive/responsive_config.dart';
 import 'package:oriontv_flutter/core/widgets/responsive_navigation.dart';
 
 /// 特征测试：锁定响应式导航的外壳行为。
@@ -27,13 +29,31 @@ void main() {
     );
   }
 
-  Future<void> pumpApp(WidgetTester tester, Size size) async {
+  Future<void> pumpApp(
+    WidgetTester tester,
+    Size size, {
+    bool hasTouchscreen = false,
+  }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(
       ProviderScope(
+        overrides: [
+          // 注入已探测的平台能力，使设备类型判定结果确定可控。
+          platformCapabilitiesProvider.overrideWithValue(
+            AsyncData(
+              PlatformCapabilities(
+                isAndroidTv: false,
+                isDesktop: false,
+                isWeb: false,
+                isAppleDevice: false,
+                hasTouchscreen: hasTouchscreen,
+              ),
+            ),
+          ),
+        ],
         child: MaterialApp.router(routerConfig: buildRouter()),
       ),
     );
@@ -55,6 +75,28 @@ void main() {
 
   testWidgets('TV 端不显示任何导航容器', (tester) async {
     await pumpApp(tester, const Size(1400, 900));
+
+    expect(find.text('首页'), findsNothing);
+    expect(find.text('搜索'), findsNothing);
+    expect(find.text('页面内容'), findsOneWidget);
+  });
+
+  testWidgets('带触摸屏的宽屏平板显示侧边栏而非 TV 无导航布局', (tester) async {
+    // Android 平板横屏逻辑宽度约 1173dp（超过 tvMin=1024），
+    // 但具备真实触摸屏：必须提供可触摸的侧边栏，不能套用 TV 的无导航布局。
+    await pumpApp(tester, const Size(1173, 736), hasTouchscreen: true);
+
+    // 侧边栏导航项可见（可触摸）
+    expect(find.text('首页'), findsOneWidget);
+    expect(find.text('搜索'), findsOneWidget);
+    expect(find.text('收藏'), findsOneWidget);
+    expect(find.text('设置'), findsOneWidget);
+    // 页面内容仍然渲染
+    expect(find.text('页面内容'), findsOneWidget);
+  });
+
+  testWidgets('无触屏的宽屏仍不显示导航容器（桌面端 TV 布局）', (tester) async {
+    await pumpApp(tester, const Size(1400, 900), hasTouchscreen: false);
 
     expect(find.text('首页'), findsNothing);
     expect(find.text('搜索'), findsNothing);

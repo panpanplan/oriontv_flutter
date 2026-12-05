@@ -25,14 +25,32 @@ class Breakpoints {
   ///
   /// [isTvPlatform] 为 true 时强制判定为 [DeviceType.tv]。
   ///
+  /// [hasTouchscreen] 表示设备具备真实触摸屏。带触摸的移动设备（平板 /
+  /// 手机）即使宽度超过 [tvMin]，也不判定为 [DeviceType.tv]：
+  /// TV 布局不提供导航容器（侧边栏 / 底部 Tab），只能靠 D-pad 遥控器操作，
+  /// 而触摸设备用户无法使用遥控器。此时按宽度落到 tablet / mobile。
+  ///
+  /// 桌面端（鼠标 + 键盘）不传 [hasTouchscreen]，宽度 ≥ [tvMin] 仍按 tv 处理，
+  /// 以获得大屏布局。
+  ///
   /// 与原实现的关键差异：原 `DeviceUtils.getDeviceType()` 把 `Platform.isTV`
   /// 注释掉了、纯靠宽度判断，导致 1366pt 宽的 iPad Pro 横屏被误判为 TV；
   /// 而 `useResponsiveLayout.ts` 又保留了 `Platform.isTV`，两套判断互相矛盾。
-  /// 这里改为「平台能力探测 + 宽度断点」双重判断：
+  /// 这里改为「平台能力探测 + 触摸能力 + 宽度断点」三重判断：
   /// 真正的 TV 平台一定是 tv；宽屏桌面（≥1024）按 tv 处理以获得大屏布局；
-  /// 其余按宽度落到 tablet / mobile。
-  static DeviceType fromWidth(double width, {required bool isTvPlatform}) {
+  /// 带触摸的移动设备不进入 tv；其余按宽度落到 tablet / mobile。
+  static DeviceType fromWidth(
+    double width, {
+    required bool isTvPlatform,
+    bool hasTouchscreen = false,
+  }) {
     if (isTvPlatform) return DeviceType.tv;
+    // 带触摸屏的移动设备不能按宽度判为 tv —— TV 布局缺少可触摸的导航入口。
+    // 桌面端不走此分支（hasTouchscreen 为 false），宽屏仍按 tv 处理。
+    if (hasTouchscreen) {
+      if (width >= tabletMin) return DeviceType.tablet;
+      return DeviceType.mobile;
+    }
     if (width >= tvMin) return DeviceType.tv;
     if (width >= tabletMin) return DeviceType.tablet;
     return DeviceType.mobile;
