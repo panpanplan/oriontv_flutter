@@ -24,6 +24,23 @@ class NavItem {
   final String section;
 }
 
+/// 切换到某个导航项。
+///
+/// 用压栈（[GoRouter.push]）而不是替换（[GoRouter.go]）：系统返回键因此
+/// 能回到上一个页面，而不是直接退出应用——与原版 RN 侧边栏 / 底栏的
+/// `router.push(route)` 语义一致。
+///
+/// 已经在该页时不做任何操作：否则会压入一个完全重复的页面，
+/// 返回键会先「退回」到内容一模一样的同页，看起来像是没反应。
+void _navigateToNavItem(
+  BuildContext context,
+  NavItem item, {
+  required bool isActive,
+}) {
+  if (isActive) return;
+  context.push(item.route);
+}
+
 /// 全局导航项列表。
 ///
 /// 对应原 TS 版 `MobileTabContainer.tsx:16-22` 与
@@ -144,7 +161,11 @@ class _MobileTabContainer extends ConsumerWidget {
                 final isActive = location == item.route;
                 return Expanded(
                   child: InkWell(
-                    onTap: () => context.go(item.route),
+                    onTap: () => _navigateToNavItem(
+                      context,
+                      item,
+                      isActive: isActive,
+                    ),
                     borderRadius: BorderRadius.circular(AppRadius.medium),
                     child: Padding(
                       padding: EdgeInsets.symmetric(
@@ -333,7 +354,7 @@ class _SidebarItem extends StatelessWidget {
     final minTouchTarget = DeviceUtils.minTouchTargetSize(config.deviceType);
 
     return InkWell(
-      onTap: () => context.go(item.route),
+      onTap: () => _navigateToNavItem(context, item, isActive: isActive),
       borderRadius: BorderRadius.circular(AppRadius.medium),
       child: Container(
         margin: EdgeInsets.symmetric(horizontal: config.spacing / 2),

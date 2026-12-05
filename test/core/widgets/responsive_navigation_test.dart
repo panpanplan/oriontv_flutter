@@ -102,4 +102,62 @@ void main() {
     expect(find.text('搜索'), findsNothing);
     expect(find.text('页面内容'), findsOneWidget);
   });
+
+  testWidgets('手机端切换底部 Tab 后，系统返回键回到上一页而不是退出应用', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final router = GoRouter(
+      initialLocation: '/',
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (context, state) => const ResponsiveNavigation(
+            child: Scaffold(body: Text('首页内容')),
+          ),
+        ),
+        GoRoute(
+          path: '/settings',
+          builder: (context, state) => const ResponsiveNavigation(
+            child: Scaffold(body: Text('设置页内容')),
+          ),
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          platformCapabilitiesProvider.overrideWithValue(
+            AsyncData(
+              PlatformCapabilities(
+                isAndroidTv: false,
+                isDesktop: false,
+                isWeb: false,
+                isAppleDevice: false,
+                hasTouchscreen: true,
+              ),
+            ),
+          ),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 点底部 Tab 的「设置」
+    await tester.tap(find.text('设置'));
+    await tester.pumpAndSettle();
+    expect(find.text('设置页内容'), findsOneWidget);
+
+    // 系统返回键应回到首页，而不是把应用弹空。
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(find.text('设置页内容'), findsNothing);
+    expect(find.text('首页内容'), findsOneWidget);
+  });
 }
