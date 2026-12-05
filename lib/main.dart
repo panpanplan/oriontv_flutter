@@ -1,4 +1,5 @@
 import 'package:cookie_jar/cookie_jar.dart';
+import 'package:dpad/dpad.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -238,6 +239,20 @@ class _OrionTVAppState extends ConsumerState<OrionTVApp> {
       (prev, next) => _syncRemoteControlServer(next),
     );
 
+    // TV 端安装 d-pad 根节点。
+    //
+    // 缺少根节点时，框架自带的方向键快捷键会被 EditableText 当作
+    // 「移动光标」消费掉，遥控器一旦聚焦到设置页的输入框就再也走不出去，
+    // 够不到「保存设置」按钮。dpad 的遍历策略规定单行输入框内的上下键
+    // 直接用于导航离开，从而不会把用户困在输入框里。
+    //
+    // 非 TV 端不安装：避免引入遥控器专属的焦点描边与遍历顺序。
+    //
+    // 设备类型必须在 build 阶段读取：MaterialApp 的 builder 回调是在后代
+    // 组件的 build 阶段才被调用的，那时已不允许再 watch Provider。
+    final isTv =
+        ref.watch(responsiveConfigProvider).deviceType == DeviceType.tv;
+
     return MaterialApp.router(
       title: 'OrionTV',
       debugShowCheckedModeBanner: false,
@@ -248,7 +263,7 @@ class _OrionTVAppState extends ConsumerState<OrionTVApp> {
       routerConfig: _router,
       builder: (context, child) {
         // 全局弹窗：对应原版 `app/_layout.tsx:99-100`。
-        return Stack(
+        final content = Stack(
           children: [
             child ?? const SizedBox.shrink(),
             const LoginModal(),
@@ -256,6 +271,8 @@ class _OrionTVAppState extends ConsumerState<OrionTVApp> {
             const RemoteControlModal(),
           ],
         );
+
+        return isTv ? Dpad(child: content) : content;
       },
     );
   }

@@ -86,6 +86,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   ) {
     final isMobile = config.deviceType == DeviceType.mobile;
     final isTablet = config.deviceType == DeviceType.tablet;
+    final isTv = config.deviceType == DeviceType.tv;
     final minTouchTarget = DeviceUtils.minTouchTargetSize(config.deviceType);
 
     final sections = <Widget>[
@@ -99,12 +100,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         onChanged: _markAsChanged,
         onFocusSection: _handleSectionFocus,
         hideDescription: isMobile,
+        tvMode: isTv,
       ),
       // 直播源配置：仅在非手机端显示。
       if (!isMobile)
         LiveStreamSection(
           onChanged: _markAsChanged,
           onFocusSection: _handleSectionFocus,
+          tvMode: isTv,
         ),
       if (UpdateSection.isSupportedPlatform) const UpdateSection(),
     ];

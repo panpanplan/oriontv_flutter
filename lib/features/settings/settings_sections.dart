@@ -1,5 +1,7 @@
+import 'package:dpad/dpad.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_theme.dart';
@@ -101,6 +103,8 @@ class SettingsUrlInput extends StatefulWidget {
     required this.placeholder,
     required this.onChanged,
     this.maxLines = 1,
+    this.tvMode = false,
+    this.tvTitle,
   });
 
   final TextEditingController controller;
@@ -110,6 +114,18 @@ class SettingsUrlInput extends StatefulWidget {
 
   /// 输入框最大行数。>1 时为多行输入（直播源可粘贴多条地址）。
   final int maxLines;
+
+  /// TV 端编辑弹窗的标题。
+  final String? tvTitle;
+
+  /// 是否为 TV 端。
+  ///
+  /// 电视的软键盘是一个独立窗口：输入框一获得焦点就会弹出键盘，
+  /// 键盘随即抢走方向键，遥控器既看不到「保存设置」按钮也走不出输入框。
+  /// TV 端因此把输入框换成「只读展示 + 选中后弹窗编辑」：
+  /// 展示态不建立文本输入连接，系统不会弹键盘，方向键可以自由穿过；
+  /// 真正输入时在弹窗里进行，键盘弹出也只遮挡弹窗本身。
+  final bool tvMode;
 
   @override
   State<SettingsUrlInput> createState() => _SettingsUrlInputState();
@@ -138,6 +154,62 @@ class _SettingsUrlInputState extends State<SettingsUrlInput> {
     }
   }
 
+  /// TV 端：按确定键打开编辑弹窗。
+  Future<void> _openTvEditor() async {
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => _TvUrlEditDialog(
+        title: widget.tvTitle ?? '编辑地址',
+        initialValue: widget.controller.text,
+        placeholder: widget.placeholder,
+        maxLines: widget.maxLines,
+      ),
+    );
+    if (result == null || !mounted) return;
+    widget.controller.text = result;
+    widget.onChanged(result);
+  }
+
+  /// TV 端：响应遥控器确定键。
+  ///
+  /// 按键集合与全应用的遥控器语义保持一致（见 [DpadKeySet.defaultSelect]）：
+  /// 电视遥控器的中心键是 [LogicalKeyboardKey.select]，键盘回车则是
+  /// [LogicalKeyboardKey.enter]。
+  KeyEventResult _handleTvKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (!DpadKeySet.defaultSelect.contains(event.logicalKey)) {
+      return KeyEventResult.ignored;
+    }
+    _openTvEditor();
+    return KeyEventResult.handled;
+  }
+
+  /// TV 端：只读展示当前值。
+  Widget _buildTvValue() {
+    final multiline = widget.maxLines != 1;
+    final text = widget.controller.text;
+    final empty = text.isEmpty;
+    return Focus(
+      focusNode: widget.focusNode,
+      onKeyEvent: _handleTvKeyEvent,
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: 15,
+          vertical: multiline ? 12 : 0,
+        ),
+        child: Text(
+          empty ? widget.placeholder : text,
+          maxLines: multiline ? widget.maxLines : 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: empty ? const Color(0xFF888888) : Colors.white,
+            fontSize: 16,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final multiline = widget.maxLines != 1;
@@ -155,30 +227,105 @@ class _SettingsUrlInputState extends State<SettingsUrlInput> {
           width: 2,
         ),
       ),
-      child: TextField(
-        controller: widget.controller,
-        focusNode: widget.focusNode,
-        onChanged: widget.onChanged,
+      child: widget.tvMode
+          ? _buildTvValue()
+          : TextField(
+              controller: widget.controller,
+              focusNode: widget.focusNode,
+              onChanged: widget.onChanged,
+              autocorrect: false,
+              enableSuggestions: false,
+              maxLines: widget.maxLines,
+              minLines: multiline ? 3 : 1,
+              // 多行时回车换行；单行时回车为「完成」
+              textInputAction: multiline
+                  ? TextInputAction.newline
+                  : TextInputAction.done,
+              style: const TextStyle(color: Colors.white, fontSize: 16),
+              decoration: InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 15,
+                  vertical: multiline ? 12 : 0,
+                ),
+                hintText: widget.placeholder,
+                hintStyle: const TextStyle(color: Color(0xFF888888)),
+              ),
+            ),
+    );
+  }
+}
+
+/// TV 端编辑地址的弹窗。
+///
+/// 单独做成弹窗的原因：只有弹窗内才允许系统弹出软键盘，
+/// 设置页本身因此不会被键盘窗口遮挡，方向键也不会被键盘抢走。
+class _TvUrlEditDialog extends StatefulWidget {
+  const _TvUrlEditDialog({
+    required this.title,
+    required this.initialValue,
+    required this.placeholder,
+    this.maxLines = 1,
+  });
+
+  final String title;
+  final String initialValue;
+  final String placeholder;
+  final int maxLines;
+
+  @override
+  State<_TvUrlEditDialog> createState() => _TvUrlEditDialogState();
+}
+
+class _TvUrlEditDialogState extends State<_TvUrlEditDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialValue,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() => Navigator.of(context).pop(_controller.text);
+
+  @override
+  Widget build(BuildContext context) {
+    final multiline = widget.maxLines != 1;
+    return AlertDialog(
+      title: Text(
+        widget.title,
+        style: const TextStyle(color: Colors.white, fontSize: 20),
+      ),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
         autocorrect: false,
         enableSuggestions: false,
         maxLines: widget.maxLines,
         minLines: multiline ? 3 : 1,
-        // 多行时回车换行；单行时回车为「完成」
+        // 单行用「完成」收尾（遥控器键盘上的 ✓ 即触发它）；
+        // 多行必须保留换行键，否则无法逐行粘贴多条地址。
         textInputAction: multiline
             ? TextInputAction.newline
             : TextInputAction.done,
+        onSubmitted: multiline ? null : (_) => _submit(),
         style: const TextStyle(color: Colors.white, fontSize: 16),
         decoration: InputDecoration(
           isDense: true,
-          border: InputBorder.none,
-          contentPadding: EdgeInsets.symmetric(
-            horizontal: 15,
-            vertical: multiline ? 12 : 0,
-          ),
           hintText: widget.placeholder,
           hintStyle: const TextStyle(color: Color(0xFF888888)),
         ),
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        TextButton(onPressed: _submit, child: const Text('确定')),
+      ],
     );
   }
 }
@@ -192,6 +339,7 @@ class ApiConfigSection extends ConsumerStatefulWidget {
     required this.onChanged,
     required this.onFocusSection,
     this.hideDescription = false,
+    this.tvMode = false,
   });
 
   /// 内容变更时回调（用于标记「有未保存改动」）。
@@ -202,6 +350,9 @@ class ApiConfigSection extends ConsumerStatefulWidget {
 
   /// 是否隐藏「用手机访问 …」说明（手机端隐藏）。
   final bool hideDescription;
+
+  /// 是否为 TV 端（输入框改为只读展示 + 弹窗编辑）。
+  final bool tvMode;
 
   @override
   ConsumerState<ApiConfigSection> createState() => _ApiConfigSectionState();
@@ -263,6 +414,8 @@ class _ApiConfigSectionState extends ConsumerState<ApiConfigSection> {
             controller: _controller,
             focusNode: _focusNode,
             placeholder: '输入服务器地址',
+            tvMode: widget.tvMode,
+            tvTitle: '编辑 API 地址',
             onChanged: (value) {
               ref.read(settingsProvider.notifier).setApiBaseUrl(value);
               widget.onChanged();
@@ -290,10 +443,14 @@ class LiveStreamSection extends ConsumerStatefulWidget {
     super.key,
     required this.onChanged,
     required this.onFocusSection,
+    this.tvMode = false,
   });
 
   final VoidCallback onChanged;
   final ValueChanged<String> onFocusSection;
+
+  /// 是否为 TV 端（输入框改为只读展示 + 弹窗编辑）。
+  final bool tvMode;
 
   @override
   ConsumerState<LiveStreamSection> createState() => _LiveStreamSectionState();
@@ -352,6 +509,8 @@ class _LiveStreamSectionState extends ConsumerState<LiveStreamSection> {
             focusNode: _focusNode,
             maxLines: 5,
             placeholder: '每行一条 M3U 直播源地址，多条自动合并',
+            tvMode: widget.tvMode,
+            tvTitle: '编辑直播源地址',
             onChanged: (value) {
               ref.read(settingsProvider.notifier).setM3uUrl(value);
               widget.onChanged();
