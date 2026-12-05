@@ -19,16 +19,13 @@ import 'detail_provider.dart';
 ///
 /// 对应原 TS 版 `app/detail.tsx`（449 行）。
 ///
-/// 布局分两种（原版 `renderDetailContent()`）：
-/// - 手机：海报在上、信息在下，全部纵向滚动；
-/// - 平板 / TV：海报在左、信息在右，剧集列表独立滚动。
+/// 布局统一为「图片在左、介绍在右」（原版 `renderDetailContent()` 中手机端
+/// 是海报占满整行在上、标题与简介在下的竖排布局，这里改为左右分栏，
+/// 让手机竖屏也能一屏看到标题与简介）：
+/// - 顶部信息区：左侧海报，右侧标题 / 收藏 / 元信息 / 简介；
+/// - 下方内容区：平板 / TV 端为播放源与剧集列表左右并排，手机端纵向堆叠。
 class DetailScreen extends ConsumerStatefulWidget {
-  const DetailScreen({
-    super.key,
-    required this.q,
-    this.source,
-    this.id,
-  });
+  const DetailScreen({super.key, required this.q, this.source, this.id});
 
   /// 搜索关键词（即影片标题）。
   final String q;
@@ -44,22 +41,26 @@ class DetailScreen extends ConsumerStatefulWidget {
 }
 
 class _DetailScreenState extends ConsumerState<DetailScreen> {
+  /// 详情控制器。
+  ///
+  /// 提前取出以供 [dispose] 使用：Riverpod 3 在组件卸载阶段禁止再访问
+  /// `ref`（会抛 StateError），而在卸载时中止搜索又必须拿到控制器。
+  late final DetailNotifier _notifier;
+
   @override
   void initState() {
     super.initState();
+    _notifier = ref.read(detailProvider.notifier);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(detailProvider.notifier).init(
-            widget.q,
-            preferredSource: widget.source,
-            id: widget.id,
-          );
+      if (!mounted) return;
+      _notifier.init(widget.q, preferredSource: widget.source, id: widget.id);
     });
   }
 
   @override
   void dispose() {
     // 离开页面时中止进行中的搜索
-    ref.read(detailProvider.notifier).abort();
+    _notifier.abort();
     super.dispose();
   }
 
@@ -118,9 +119,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
               title: detailState.detail?.title ?? '详情',
               showBackButton: true,
             ),
-            Expanded(
-              child: ResponsiveNavigation(child: content),
-            ),
+            Expanded(child: ResponsiveNavigation(child: content)),
           ],
         ),
       ),
@@ -168,92 +167,77 @@ class _DetailContent extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final detail = state.detail!;
 
-    // 手机端，或桌面窗口过矮（放不下海报信息区 + 列表区）时，
-    // 自动切换为单列纵向布局，整页 ListView 滚动。
-    if (config.deviceType == DeviceType.mobile ||
-        config.screenHeight < _kCompactHeight) {
-      return ListView(
-        padding: EdgeInsets.all(config.spacing),
-        children: [
-          _MobileHeader(detail: detail, isFavorited: state.isFavorited),
-          const SizedBox(height: 12),
-          _Description(text: detail.desc ?? ''),
-          const SizedBox(height: 12),
-          _SourceList(state: state, config: config, compact: true),
-          const SizedBox(height: 16),
-          _EpisodeList(
-            episodes: detail.episodes,
-            config: config,
-            onSelect: onPlay,
-            compact: true,
-          ),
-          SizedBox(height: config.spacing * 2),
-        ],
-      );
-    }
-
-    // 桌面 / TV：整页可纵向滚动。
-    //
-    // 原实现为固定高度 Column（顶部信息区 + Expanded 列表区），
-    // 窗口高度不足时顶部固定内容直接溢出且无法滚动，只能放大窗口。
-    // 改为 SingleChildScrollView + ConstrainedBox(minHeight: 视口高度)：
-    // - 窗口够高：底部列表区撑满剩余空间，内部独立滚动（原观感不变）；
-    // - 窗口不够高：整页向下滚动即可看到全部内容。
     return LayoutBuilder(
       builder: (context, constraints) {
+        // 海报宽度按设备类型收敛：手机端屏幕窄，海报小一点，
+        // 右侧才能给标题与简介留出足够的横向空间。
+        final posterWidth = switch (config.deviceType) {
+          DeviceType.mobile => (constraints.maxWidth * 0.28).clamp(88.0, 140.0),
+          DeviceType.tablet => 160.0,
+          DeviceType.tv => 200.0,
+        };
+
+        // 右侧介绍区的可用宽度：视口 - 左右内边距 - 海报 - 间距。
+        // 显式算出来给简介做文字排版测量，避免在 IntrinsicHeight
+        // 内部再嵌 LayoutBuilder（那样内在高度会算成 0）。
+        final textWidth =
+            constraints.maxWidth -
+            config.spacing * 2 -
+            posterWidth -
+            config.spacing;
+
+        final hero = _DetailHero(
+          detail: detail,
+          isFavorited: state.isFavorited,
+          config: config,
+          posterWidth: posterWidth,
+          textWidth: textWidth,
+        );
+
+        // 手机端，或桌面窗口过矮（放不下海报信息区 + 列表区）时，
+        // 自动切换为单列纵向布局，整页 ListView 滚动。
+        if (config.deviceType == DeviceType.mobile ||
+            config.screenHeight < _kCompactHeight) {
+          return ListView(
+            padding: EdgeInsets.all(config.spacing),
+            children: [
+              hero,
+              const SizedBox(height: 16),
+              _SourceList(state: state, config: config, compact: true),
+              const SizedBox(height: 16),
+              _EpisodeList(
+                episodes: detail.episodes,
+                config: config,
+                onSelect: onPlay,
+                compact: true,
+              ),
+              SizedBox(height: config.spacing * 2),
+            ],
+          );
+        }
+
+        // 桌面 / TV：整页可纵向滚动。
+        //
+        // 原实现为固定高度 Column（顶部信息区 + Expanded 列表区），
+        // 窗口高度不足时顶部固定内容直接溢出且无法滚动，只能放大窗口。
+        // 改为 SingleChildScrollView + ConstrainedBox(minHeight: 视口高度)：
+        // - 窗口够高：底部列表区撑满剩余空间，内部独立滚动（原观感不变）；
+        // - 窗口不够高：整页向下滚动即可看到全部内容。
         return SingleChildScrollView(
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: constraints.maxHeight),
             child: IntrinsicHeight(
               child: Column(
                 children: [
-                  Padding(
-                    padding: EdgeInsets.all(config.spacing),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _Poster(
-                          url: _posterUrl(ref, detail.poster),
-                          headersFuture:
-                              ref.read(apiClientProvider).imageProxyHeaders(),
-                          size: config.isTv ? 200 : 160,
-                        ),
-                        SizedBox(width: config.spacing),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              _TitleRow(
-                                title: detail.title,
-                                isFavorited: state.isFavorited,
-                              ),
-                              const SizedBox(height: 8),
-                              _MetaRow(detail: detail),
-                              const SizedBox(height: 8),
-                              SizedBox(
-                                height: 150,
-                                child: SingleChildScrollView(
-                                  child: _Description(text: detail.desc ?? ''),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                  Padding(padding: EdgeInsets.all(config.spacing), child: hero),
                   Expanded(
                     child: Padding(
-                      padding:
-                          EdgeInsets.symmetric(horizontal: config.spacing),
+                      padding: EdgeInsets.symmetric(horizontal: config.spacing),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(
-                            child: _SourceList(
-                              state: state,
-                              config: config,
-                            ),
+                            child: _SourceList(state: state, config: config),
                           ),
                           SizedBox(width: config.spacing),
                           Expanded(
@@ -276,60 +260,66 @@ class _DetailContent extends ConsumerWidget {
       },
     );
   }
-
-  String _posterUrl(WidgetRef ref, String poster) {
-    if (poster.isEmpty) return '';
-    return ref.read(apiClientProvider).getImageProxyUrl(poster);
-  }
 }
 
-/// 手机端顶部（海报 + 标题 + 收藏）。
-class _MobileHeader extends ConsumerWidget {
-  const _MobileHeader({required this.detail, required this.isFavorited});
+/// 顶部信息区：海报在左，标题 / 收藏 / 元信息 / 简介在右。
+class _DetailHero extends ConsumerWidget {
+  const _DetailHero({
+    required this.detail,
+    required this.isFavorited,
+    required this.config,
+    required this.posterWidth,
+    required this.textWidth,
+  });
 
   final SearchResult detail;
   final bool isFavorited;
+  final ResponsiveConfig config;
+  final double posterWidth;
+
+  /// 右侧介绍区的可用宽度（供简介排版测量使用）。
+  final double textWidth;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final config = ref.watch(responsiveConfigProvider);
     final api = ref.read(apiClientProvider);
-    final posterUrl =
-        detail.poster.isEmpty ? '' : api.getImageProxyUrl(detail.poster);
+    final posterUrl = detail.poster.isEmpty
+        ? ''
+        : api.getImageProxyUrl(detail.poster);
+    final isMobile = config.deviceType == DeviceType.mobile;
 
-    return Column(
+    return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          height: 280,
-          width: double.infinity,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadius.medium),
-            child: posterUrl.isEmpty
-                ? Container(color: const Color(0xFF222222))
-                : FutureBuilder<Map<String, String>>(
-                    future: api.imageProxyHeaders(),
-                    builder: (context, snapshot) {
-                      if (!snapshot.hasData) {
-                        return Container(color: const Color(0xFF222222));
-                      }
-                      return CachedNetworkImage(
-                        imageUrl: posterUrl,
-                        httpHeaders: snapshot.data,
-                        fit: BoxFit.cover,
-                        placeholder: (_, _) =>
-                            Container(color: const Color(0xFF222222)),
-                        errorWidget: (_, _, _) =>
-                            Container(color: const Color(0xFF222222)),
-                      );
-                    },
-                  ),
+        _Poster(
+          url: posterUrl,
+          headersFuture: api.imageProxyHeaders(),
+          width: posterWidth,
+        ),
+        SizedBox(width: config.spacing),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _TitleRow(
+                title: detail.title,
+                isFavorited: isFavorited,
+                config: config,
+              ),
+              const SizedBox(height: 6),
+              _MetaRow(detail: detail),
+              const SizedBox(height: 10),
+              _Description(
+                text: detail.desc ?? '',
+                textWidth: textWidth,
+                // 折叠时只露出少量行，展开后正文完整可见。
+                collapsedLines: isMobile ? 4 : 5,
+                // 宽屏时展开的简介限高并内部滚动，避免把下方列表区挤没。
+                maxExpandedHeight: isMobile ? null : 220,
+              ),
+            ],
           ),
         ),
-        SizedBox(height: config.spacing),
-        _TitleRow(title: detail.title, isFavorited: isFavorited),
-        SizedBox(height: config.spacing / 2),
-        _MetaRow(detail: detail),
       ],
     );
   }
@@ -337,34 +327,49 @@ class _MobileHeader extends ConsumerWidget {
 
 /// 标题 + 收藏按钮。
 class _TitleRow extends ConsumerWidget {
-  const _TitleRow({required this.title, required this.isFavorited});
+  const _TitleRow({
+    required this.title,
+    required this.isFavorited,
+    required this.config,
+  });
 
   final String title;
   final bool isFavorited;
+  final ResponsiveConfig config;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final fontSize = switch (config.deviceType) {
+      DeviceType.mobile => 18.0,
+      DeviceType.tablet => 22.0,
+      DeviceType.tv => 26.0,
+    };
+
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
           child: Text(
             title,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
+            style: TextStyle(
               color: AppColors.darkText,
-              fontSize: 24,
+              fontSize: fontSize,
+              height: 1.25,
               fontWeight: FontWeight.bold,
             ),
           ),
         ),
+        const SizedBox(width: 8),
         TvFocusCard(
           onSelect: () => ref.read(detailProvider.notifier).toggleFavorite(),
           child: Padding(
-            padding: const EdgeInsets.all(10),
+            padding: const EdgeInsets.all(8),
             child: Icon(
-              isFavorited ? LucideIcons.heart : LucideIcons.heart,
-              size: 24,
+              // 实心 / 空心区分收藏状态，避免两个状态看起来一样。
+              isFavorited ? Icons.favorite : Icons.favorite_border,
+              size: config.deviceType == DeviceType.mobile ? 22 : 26,
               color: isFavorited ? const Color(0xFFFEFF5F) : AppColors.darkIcon,
             ),
           ),
@@ -374,7 +379,7 @@ class _TitleRow extends ConsumerWidget {
   }
 }
 
-/// 元信息（年份 / 类型）。
+/// 元信息（年份 / 类型 / 分辨率 / 集数）。
 class _MetaRow extends StatelessWidget {
   const _MetaRow({required this.detail});
 
@@ -386,40 +391,189 @@ class _MetaRow extends StatelessWidget {
       if (detail.year.isNotEmpty) detail.year,
       if (detail.typeName != null && detail.typeName!.isNotEmpty)
         detail.typeName!,
+      if (detail.resolution != null && detail.resolution!.isNotEmpty)
+        detail.resolution!,
+      if (detail.episodes.isNotEmpty) '共 ${detail.episodes.length} 集',
     ];
 
     if (meta.isEmpty) return const SizedBox.shrink();
 
-    return Row(
+    return Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      children: [for (final item in meta) _MetaChip(text: item)],
+    );
+  }
+}
+
+/// 元信息小标签。
+class _MetaChip extends StatelessWidget {
+  const _MetaChip({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: AppColors.cardBackground,
+        borderRadius: BorderRadius.circular(AppRadius.small),
+        border: Border.all(color: AppColors.darkBorder, width: 1),
+      ),
+      child: Text(
+        text,
+        style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+      ),
+    );
+  }
+}
+
+/// 简介：折叠时只显示若干行，可展开 / 收起。
+class _Description extends StatefulWidget {
+  const _Description({
+    required this.text,
+    required this.textWidth,
+    required this.collapsedLines,
+    this.maxExpandedHeight,
+  });
+
+  final String text;
+
+  /// 简介文本的可用宽度（用于排版测量）。
+  final double textWidth;
+
+  /// 折叠状态下最多显示的行数。
+  final int collapsedLines;
+
+  /// 展开后的最大高度；为 null 时不限制（随页面一起滚动）。
+  final double? maxExpandedHeight;
+
+  @override
+  State<_Description> createState() => _DescriptionState();
+}
+
+class _DescriptionState extends State<_Description> {
+  bool _expanded = false;
+
+  static const TextStyle _style = TextStyle(
+    color: AppColors.textSecondary,
+    fontSize: 14,
+    height: 1.5,
+  );
+
+  @override
+  void didUpdateWidget(covariant _Description oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 切换播放源后简介内容变化，收起状态重新开始。
+    if (oldWidget.text != widget.text && _expanded) {
+      _expanded = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = widget.text.trim();
+    if (text.isEmpty) return const SizedBox.shrink();
+
+    final direction = Directionality.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+
+    // 量一次：折叠后的行数是否装得下全文，装不下才需要「展开」按钮。
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: _style),
+      maxLines: widget.collapsedLines,
+      textDirection: direction,
+      textScaler: scaler,
+    )..layout(maxWidth: widget.textWidth);
+    final truncated = painter.didExceedMaxLines;
+    painter.dispose();
+
+    final Widget body;
+    if (!_expanded) {
+      body = SizedBox(
+        width: widget.textWidth,
+        child: Text(
+          text,
+          maxLines: widget.collapsedLines,
+          overflow: TextOverflow.ellipsis,
+          style: _style,
+        ),
+      );
+    } else if (widget.maxExpandedHeight == null) {
+      // 手机端：随页面一起滚动，直接铺满全文。
+      body = SizedBox(
+        width: widget.textWidth,
+        child: Text(text, style: _style),
+      );
+    } else {
+      // 宽屏：展开后限高并内部滚动。
+      // 高度用固定值（SizedBox）而不是 ConstrainedBox —— 宽屏布局外层套了
+      // IntrinsicHeight，而滚动视图的内在高度为 0，只有紧约束的 SizedBox
+      // 才能让外层算准高度，否则简介区会被压扁。
+      final fullPainter = TextPainter(
+        text: TextSpan(text: text, style: _style),
+        textDirection: direction,
+        textScaler: scaler,
+      )..layout(maxWidth: widget.textWidth);
+      final fullHeight = fullPainter.height;
+      fullPainter.dispose();
+
+      final cap = widget.maxExpandedHeight!;
+      body = SizedBox(
+        width: widget.textWidth,
+        height: fullHeight > cap ? cap : fullHeight,
+        child: SingleChildScrollView(child: Text(text, style: _style)),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final item in meta)
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: Text(
-              item,
-              style: const TextStyle(color: AppColors.darkIcon, fontSize: 14),
-            ),
+        body,
+        if (truncated || _expanded)
+          _ExpandToggle(
+            expanded: _expanded,
+            onToggle: () => setState(() => _expanded = !_expanded),
           ),
       ],
     );
   }
 }
 
-/// 简介。
-class _Description extends StatelessWidget {
-  const _Description({required this.text});
+/// 展开 / 收起简介。
+class _ExpandToggle extends StatelessWidget {
+  const _ExpandToggle({required this.expanded, required this.onToggle});
 
-  final String text;
+  final bool expanded;
+  final VoidCallback onToggle;
 
   @override
   Widget build(BuildContext context) {
-    if (text.isEmpty) return const SizedBox.shrink();
-    return Text(
-      text,
-      style: const TextStyle(
-        color: AppColors.textSecondary,
-        fontSize: 14,
-        height: 1.5,
+    return TvFocusCard(
+      onSelect: onToggle,
+      style: const TvFocusStyle(scale: 1.0),
+      child: Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              expanded ? '收起' : '展开',
+              style: const TextStyle(
+                color: AppColors.primary,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(width: 2),
+            Icon(
+              expanded ? LucideIcons.chevronUp : LucideIcons.chevronDown,
+              size: 14,
+              color: AppColors.primary,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -444,40 +598,42 @@ class _SourceList extends ConsumerWidget {
     final wrap = Wrap(
       spacing: config.spacing,
       runSpacing: config.spacing / 2,
-      children: state.searchResults.map((item) {
-        final isSelected = state.detail?.source == item.source;
-        return StyledButton(
-          isSelected: isSelected,
-          entry: state.searchResults.indexOf(item) == 0,
-          onPressed: () =>
-              ref.read(detailProvider.notifier).setDetail(item),
-          padding: EdgeInsets.symmetric(
-            horizontal: config.spacing,
-            vertical: config.spacing * 0.6,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                item.sourceName,
-                style: const TextStyle(
-                  color: AppColors.darkText,
-                  fontSize: 15,
-                ),
+      children: state.searchResults
+          .map((item) {
+            final isSelected = state.detail?.source == item.source;
+            return StyledButton(
+              isSelected: isSelected,
+              entry: state.searchResults.indexOf(item) == 0,
+              onPressed: () =>
+                  ref.read(detailProvider.notifier).setDetail(item),
+              padding: EdgeInsets.symmetric(
+                horizontal: config.spacing,
+                vertical: config.spacing * 0.6,
               ),
-              if (item.episodes.length > 1) ...[
-                const SizedBox(width: 6),
-                _Badge(text: '${item.episodes.length} 集'),
-              ],
-              if (item.resolution != null &&
-                  item.resolution!.isNotEmpty) ...[
-                const SizedBox(width: 6),
-                _Badge(text: item.resolution!),
-              ],
-            ],
-          ),
-        );
-      }).toList(growable: false),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    item.sourceName,
+                    style: const TextStyle(
+                      color: AppColors.darkText,
+                      fontSize: 15,
+                    ),
+                  ),
+                  if (item.episodes.length > 1) ...[
+                    const SizedBox(width: 6),
+                    _Badge(text: '${item.episodes.length} 集'),
+                  ],
+                  if (item.resolution != null &&
+                      item.resolution!.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    _Badge(text: item.resolution!),
+                  ],
+                ],
+              ),
+            );
+          })
+          .toList(growable: false),
     );
 
     return Column(
@@ -550,10 +706,7 @@ class _EpisodeList extends StatelessWidget {
           ),
           child: Text(
             '第 ${index + 1} 集',
-            style: const TextStyle(
-              color: AppColors.darkText,
-              fontSize: 13,
-            ),
+            style: const TextStyle(color: AppColors.darkText, fontSize: 13),
           ),
         );
       }),
@@ -612,22 +765,24 @@ class _Poster extends StatelessWidget {
   const _Poster({
     required this.url,
     required this.headersFuture,
-    required this.size,
+    required this.width,
   });
 
   final String url;
 
   /// 图片代理请求头（含会话 Cookie），异步取自 CookieJar。
   final Future<Map<String, String>> headersFuture;
-  final double size;
+
+  /// 海报宽度，高度按 2:3 比例推导。
+  final double width;
 
   @override
   Widget build(BuildContext context) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(AppRadius.medium),
       child: SizedBox(
-        width: size,
-        height: size * 1.5,
+        width: width,
+        height: width * 1.5,
         child: url.isEmpty
             ? Container(color: const Color(0xFF222222))
             : FutureBuilder<Map<String, String>>(
