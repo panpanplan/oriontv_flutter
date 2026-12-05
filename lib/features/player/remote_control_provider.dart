@@ -47,8 +47,10 @@ const Duration kControlsTimeout = Duration(seconds: 5);
 ///
 /// ## 行为契约
 ///
-/// - 控件显示时，方向键不再触发后台快进（避免与控件焦点冲突）；
-/// - 长按方向键启动 200ms 间隔的连续快进，松开立即停止；
+/// - **控制条隐藏时**：左右键快进 / 快退（长按连续），下键 / 确认键呼出控制条；
+/// - **控制条显示时**：方向键与确认键全部交给焦点系统，由控制条上的按钮
+///   自行响应。否则按键会被本处理器抢走，遥控器永远操作不了按钮
+///   （快进、倍速、选集等都按不动）；
 /// - 任何遥控器事件都会重置 5 秒自动隐藏计时器。
 class RemoteControlNotifier extends Notifier<void> {
   /// 控件自动隐藏计时器。
@@ -85,9 +87,19 @@ class RemoteControlNotifier extends Notifier<void> {
     _longPressStart = null;
   }
 
+  /// 取消全部计时器（控制条自动隐藏 + 连续快进）。
+  ///
+  /// 供测试在结束时清理挂起的计时器。
+  @visibleForTesting
+  void cancelTimersForTest() {
+    _controlsTimer?.cancel();
+    _controlsTimer = null;
+    _stopFastForward();
+  }
+
   /// 处理原始键盘事件。
   ///
-  /// 返回 true 表示事件已被消费。
+  /// 返回 true 表示事件已被消费（焦点系统不再处理）。
   bool handleKeyEvent(KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       // KeyUpEvent：结束长按
@@ -99,53 +111,76 @@ class RemoteControlNotifier extends Notifier<void> {
 
     final key = event.logicalKey;
 
-    // 选集弹窗打开时，忽略播放器遥控事件
-    if (ref.read(playerProvider).showEpisodeModal) {
+    // 选集 / 换源 / 倍速弹窗打开时，按键全部交给弹窗内的焦点按钮。
+    final player = ref.read(playerProvider);
+    if (player.showEpisodeModal ||
+        player.showSourceModal ||
+        player.showSpeedModal) {
       return false;
     }
 
-    // 方向键
+    // 控制条显示时，方向键与确认键都交给焦点系统：
+    // 焦点此刻在控制条按钮上，按键必须由按钮响应，不能在这里被抢走。
+    if (player.showControls) {
+      if (_isNavigationKey(key)) {
+        resetControlsTimer();
+      }
+      return false;
+    }
+
+    // 控制条隐藏：下键 / 确认键呼出控制条。
+    if (key == LogicalKeyboardKey.arrowDown ||
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.select ||
+        key == LogicalKeyboardKey.space ||
+        key == LogicalKeyboardKey.numpadEnter) {
+      if (event is KeyDownEvent) {
+        onDirectionDown();
+      }
+      return true;
+    }
+
+    // 控制条隐藏：左右键快进 / 快退（长按连续）。
     if (key == LogicalKeyboardKey.arrowLeft ||
         key == LogicalKeyboardKey.arrowRight) {
       _handleDirectionKey(key, event is KeyRepeatEvent);
       return true;
     }
 
-    // 确认键：播放 / 暂停
-    if (key == LogicalKeyboardKey.enter ||
-        key == LogicalKeyboardKey.select ||
-        key == LogicalKeyboardKey.space ||
-        key == LogicalKeyboardKey.numpadEnter) {
-      if (event is KeyDownEvent) {
-        _player.setShowControls(true);
-        resetControlsTimer();
-      }
-      return true;
-    }
-
     return false;
   }
+
+  /// 是否为方向键或确认键。
+  static bool _isNavigationKey(LogicalKeyboardKey key) =>
+      key == LogicalKeyboardKey.arrowUp ||
+      key == LogicalKeyboardKey.arrowDown ||
+      key == LogicalKeyboardKey.arrowLeft ||
+      key == LogicalKeyboardKey.arrowRight ||
+      key == LogicalKeyboardKey.enter ||
+      key == LogicalKeyboardKey.select ||
+      key == LogicalKeyboardKey.space ||
+      key == LogicalKeyboardKey.numpadEnter;
 
   /// 处理方向键：短按单次快进，长按连续快进。
   void _handleDirectionKey(LogicalKeyboardKey key, bool isRepeat) {
     final direction = key == LogicalKeyboardKey.arrowLeft ? -1 : 1;
 
-    // 长按检测：首次按下后记录起始时间
-    _longPressStart ??= DateTime.now();
-
-    final elapsed = DateTime.now().difference(_longPressStart!);
-
-    if (elapsed >= kLongPressThreshold) {
-      // 已进入长按模式：启动连续快进（若尚未启动）
-      _fastForwardTimer ??= Timer.periodic(kFastForwardInterval, (_) {
-        _player.seek(direction * kSeekStep.inMilliseconds);
-      });
+    // 首次按下（非重复事件）：记录起始时间并立即快进一步。
+    if (!isRepeat) {
+      _stopFastForward();
+      _longPressStart = DateTime.now();
+      _player.seek(direction * kSeekStep.inMilliseconds);
       return;
     }
 
-    // 短按阶段：单次快进
-    if (!isRepeat) {
-      _player.seek(direction * kSeekStep.inMilliseconds);
+    // 重复事件：超过长按阈值后启动连续快进（若尚未启动）。
+    final start = _longPressStart;
+    if (start == null) return;
+    final elapsed = DateTime.now().difference(start);
+    if (elapsed >= kLongPressThreshold) {
+      _fastForwardTimer ??= Timer.periodic(kFastForwardInterval, (_) {
+        _player.seek(direction * kSeekStep.inMilliseconds);
+      });
     }
   }
 
@@ -158,8 +193,9 @@ class RemoteControlNotifier extends Notifier<void> {
     }
   }
 
-  /// 向下键：显示控件。
+  /// 向下键 / 确认键：呼出控制条。
   void onDirectionDown() {
+    _stopFastForward();
     _player.setShowControls(true);
     resetControlsTimer();
   }
@@ -171,8 +207,10 @@ final remoteControlProvider =
 
 /// 遥控器按键监听包装。
 ///
-/// 用 [Focus] + [onKeyEvent] 捕获按键，并保证 TV 端获得焦点。
-class RemoteKeyListener extends ConsumerWidget {
+/// 用 [Focus] + [onKeyEvent] 捕获按键。监听节点位于控制条的祖先，
+/// 按键会先经过焦点树上的控制条按钮，再到这里 —— 因此控制条显示时
+/// 按钮能优先响应；隐藏时本节点持有焦点，负责快进与呼出控制条。
+class RemoteKeyListener extends ConsumerStatefulWidget {
   const RemoteKeyListener({super.key, required this.child, this.onBack});
 
   final Widget child;
@@ -181,11 +219,44 @@ class RemoteKeyListener extends ConsumerWidget {
   final VoidCallback? onBack;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<RemoteKeyListener> createState() => _RemoteKeyListenerState();
+}
+
+class _RemoteKeyListenerState extends ConsumerState<RemoteKeyListener> {
+  final FocusNode _node = FocusNode(debugLabel: 'player-remote');
+
+  @override
+  void dispose() {
+    _node.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final showControls = ref.watch(
+      playerProvider.select((s) => s.showControls),
+    );
+
+    // 控制条收起后把焦点收回本节点：否则焦点会悬空，方向键不再触发快进。
+    ref.listen<bool>(playerProvider.select((s) => s.showControls), (
+      prev,
+      next,
+    ) {
+      if (!next) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _node.canRequestFocus) _node.requestFocus();
+        });
+      }
+    });
+
     return Focus(
+      focusNode: _node,
+      // 控制条显示时把焦点让给控制条按钮，隐藏时自己接管。
       autofocus: true,
+      canRequestFocus: !showControls,
+      skipTraversal: true,
       onKeyEvent: (node, event) {
-        final back = onBack;
+        final back = widget.onBack;
         if (back != null && event is KeyDownEvent) {
           if (Dpad.keySetOf(context).isBack(event.logicalKey)) {
             back();
@@ -197,7 +268,7 @@ class RemoteKeyListener extends ConsumerWidget {
         final handled = notifier.handleKeyEvent(event);
         return handled ? KeyEventResult.handled : KeyEventResult.ignored;
       },
-      child: child,
+      child: widget.child,
     );
   }
 }

@@ -6,7 +6,8 @@ import 'package:window_manager/window_manager.dart';
 import '../../core/responsive/platform_capabilities.dart';
 import '../../core/router/app_router.dart';
 import '../../core/theme/app_theme.dart';
-import '../player/player_provider.dart';
+import '../tv/tv_focus_widgets.dart';
+import 'player_provider.dart';
 import '../player/remote_control_provider.dart';
 import '../player/video_player_view.dart';
 import 'modals/episode_selection_modal.dart';
@@ -188,6 +189,7 @@ class _PlayScreenState extends ConsumerState<PlayScreen> {
                       hasNextEpisode:
                           playerState.currentEpisodeIndex <
                           playerState.episodes.length - 1,
+                      isPlaying: playerState.status.isPlaying,
                       onTogglePlayPause: () =>
                           ref.read(playerProvider.notifier).togglePlayPause(),
                       onSeekBackward: () =>
@@ -284,10 +286,18 @@ class _TopBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          IconButton(
-            icon: const Icon(Icons.arrow_back, color: Colors.white),
-            tooltip: '返回',
-            onPressed: onBack,
+          // 返回按钮也要可聚焦：TV 端遥控器才能按到它。
+          TvFocusCard(
+            onSelect: onBack,
+            style: const TvFocusStyle(scale: 1.1),
+            child: Semantics(
+              label: '返回',
+              button: true,
+              child: const Padding(
+                padding: EdgeInsets.all(8),
+                child: Icon(Icons.arrow_back, color: Colors.white, size: 24),
+              ),
+            ),
           ),
           const SizedBox(width: 4),
           Expanded(

@@ -47,6 +47,7 @@ class TvFocusCard extends StatelessWidget {
     this.entry = false,
     this.padding = EdgeInsets.zero,
     this.onFocusChange,
+    this.debugLabel,
   });
 
   final Widget child;
@@ -66,6 +67,9 @@ class TvFocusCard extends StatelessWidget {
   /// `onFocus` / `onBlur`。
   final ValueChanged<bool>? onFocusChange;
 
+  /// 焦点节点的调试标签（用于测试与调试输出）。
+  final String? debugLabel;
+
   @override
   Widget build(BuildContext context) {
     return DpadFocusable(
@@ -74,6 +78,7 @@ class TvFocusCard extends StatelessWidget {
       onSelect: onSelect,
       onLongSelect: onLongSelect,
       onFocusChange: onFocusChange,
+      debugLabel: debugLabel,
       effects: [
         DpadScaleEffect(
           scale: style.scale,

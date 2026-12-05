@@ -1,13 +1,16 @@
 import 'dart:async';
 
+import 'package:dpad/dpad.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fvp/fvp.dart';
-import 'package:lucide_icons/lucide_icons.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../core/responsive/device_type.dart';
+import '../../core/responsive/responsive_config.dart';
 import '../../core/theme/app_theme.dart';
+import '../tv/tv_focus_widgets.dart';
 import 'player_provider.dart';
 import 'playback_error_classifier.dart';
 
@@ -332,9 +335,11 @@ class VideoPlayerViewState extends ConsumerState<VideoPlayerView> {
 ///
 /// 对应原 TS 版 `components/PlayerControls.tsx`（208 行）。
 ///
-/// 进度条与快进 / 快退 / 播放暂停是基础控件；
-/// 选集 / 倍速 / 换源 / 片头片尾等媒体按钮在原版位于同一控制条内，
-/// 这里通过可选回调挂载，缺省时不显示。
+/// 布局参考主流 TV 播放器：上方进度条 + 时间，下方一行带文字标签的按钮。
+/// 所有按钮都是 [DpadFocusable]（经 [TvFocusCard]），遥控器可聚焦、可按下；
+/// 平板 / 手机上同一套按钮直接点按。
+///
+/// 按钮尺寸按设备类型缩放：TV 最小 48dp（10 英尺距离），触屏端 44dp 以上。
 class PlayerControls extends ConsumerWidget {
   const PlayerControls({
     super.key,
@@ -354,6 +359,7 @@ class PlayerControls extends ConsumerWidget {
     this.outroStartTimeMs,
     this.playbackRate = 1.0,
     this.hasNextEpisode = false,
+    this.isPlaying = true,
     this.isFullscreen = false,
     this.onToggleFullscreen,
   });
@@ -401,6 +407,9 @@ class PlayerControls extends ConsumerWidget {
   /// 是否还有下一集。
   final bool hasNextEpisode;
 
+  /// 是否正在播放（决定播放 / 暂停图标）。
+  final bool isPlaying;
+
   /// 桌面端窗口是否已全屏（用于切换图标）。
   final bool isFullscreen;
 
@@ -409,129 +418,172 @@ class PlayerControls extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Colors.transparent, Colors.black.withValues(alpha: 0.75)],
-        ),
+    final deviceType = ref.watch(
+      responsiveConfigProvider.select((c) => c.deviceType),
+    );
+    final isTv = deviceType == DeviceType.tv;
+    final isMobile = deviceType == DeviceType.mobile;
+
+    // 按钮尺寸：TV 大、手机小、平板居中。
+    final buttonSize = isTv ? 48.0 : (isMobile ? 40.0 : 44.0);
+    final iconSize = isTv ? 26.0 : 22.0;
+    final fontSize = isTv ? 13.0 : 12.0;
+    final spacing = isTv ? 12.0 : 8.0;
+
+    Widget buildButton(_PlayerAction action) {
+      return _ControlButton(
+        icon: action.icon,
+        label: action.label,
+        badge: action.badge,
+        enabled: action.enabled,
+        size: buttonSize,
+        iconSize: iconSize,
+        fontSize: fontSize,
+        autofocus: action.autofocus,
+        onPressed: action.onPressed,
+      );
+    }
+
+    // 第一行：快退 / 播放暂停 / 快进 + 右侧：倍速 / 选集 / 换源 / 下一集。
+    final actions = <_PlayerAction>[
+      _PlayerAction(
+        icon: Icons.replay_10,
+        label: '快退 20 秒',
+        onPressed: onSeekBackward,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              _ControlButton(
-                icon: Icons.replay_10,
-                onPressed: onSeekBackward,
-                semanticLabel: '快退',
-              ),
-              const SizedBox(width: 16),
-              _ControlButton(
-                icon: Icons.play_arrow,
-                onPressed: onTogglePlayPause,
-                semanticLabel: '播放',
-              ),
-              const SizedBox(width: 16),
-              _ControlButton(
-                icon: Icons.forward_10,
-                onPressed: onSeekForward,
-                semanticLabel: '快进',
-              ),
-              const SizedBox(width: 24),
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(2),
-                  child: LinearProgressIndicator(
-                    value: progress.clamp(0.0, 1.0),
-                    minHeight: 4,
-                    backgroundColor: Colors.white24,
-                    valueColor: const AlwaysStoppedAnimation(AppColors.primary),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 24),
-              Text(
-                '${_formatDuration(positionMs)} / ${_formatDuration(durationMs)}',
-                style: const TextStyle(color: AppColors.darkText, fontSize: 13),
-              ),
-              if (onToggleFullscreen != null) ...[
-                const SizedBox(width: 12),
-                _ControlButton(
-                  icon: isFullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
-                  onPressed: onToggleFullscreen!,
-                  semanticLabel: isFullscreen ? '退出全屏' : '全屏',
-                ),
-              ],
-            ],
+      _PlayerAction(
+        icon: isPlaying ? Icons.pause : Icons.play_arrow,
+        label: isPlaying ? '暂停' : '播放',
+        autofocus: true,
+        onPressed: onTogglePlayPause,
+      ),
+      _PlayerAction(
+        icon: Icons.forward_10,
+        label: '快进 20 秒',
+        onPressed: onSeekForward,
+      ),
+      if (onSelectSpeed != null)
+        _PlayerAction(
+          icon: Icons.speed,
+          label: '倍速',
+          badge: playbackRate != 1.0 ? _formatRate(playbackRate) : null,
+          onPressed: onSelectSpeed!,
+        ),
+      if (onSelectEpisode != null)
+        _PlayerAction(
+          icon: Icons.playlist_play,
+          label: '选集',
+          onPressed: onSelectEpisode!,
+        ),
+      if (onSelectSource != null)
+        _PlayerAction(
+          icon: Icons.switch_left,
+          label: '换源',
+          onPressed: onSelectSource!,
+        ),
+      if (onPlayNextEpisode != null)
+        _PlayerAction(
+          icon: Icons.skip_next,
+          label: '下一集',
+          enabled: hasNextEpisode,
+          onPressed: onPlayNextEpisode!,
+        ),
+      if (onMarkIntroEnd != null)
+        _PlayerAction(
+          icon: Icons.arrow_downward,
+          label: '片头止',
+          badge: introEndTimeMs != null
+              ? _formatDuration(introEndTimeMs!)
+              : null,
+          onPressed: onMarkIntroEnd!,
+        ),
+      if (onMarkOutroStart != null)
+        _PlayerAction(
+          icon: Icons.arrow_upward,
+          label: '片尾起',
+          badge: outroStartTimeMs != null
+              ? _formatDuration(outroStartTimeMs!)
+              : null,
+          onPressed: onMarkOutroStart!,
+        ),
+      if (onToggleFullscreen != null)
+        _PlayerAction(
+          icon: isFullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
+          label: isFullscreen ? '退出全屏' : '全屏',
+          onPressed: onToggleFullscreen!,
+        ),
+    ];
+
+    return DpadRegion(
+      // 每次呼出控制条，焦点都落在「播放 / 暂停」上（标为 entry 的按钮）。
+      enter: DpadEnterBehavior.entry,
+      // 焦点移出控制条上下边界时停住：防止遥控器误触跳到画面外。
+      verticalEdge: DpadEdgeBehavior.stop,
+      child: Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: isTv ? 32 : 16,
+          vertical: isTv ? 16 : 12,
+        ),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Colors.transparent, Colors.black.withValues(alpha: 0.8)],
           ),
-          if (hasMediaButtons) ...[
-            const SizedBox(height: 12),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // 进度条 + 时间。
             Row(
-              mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                if (onMarkIntroEnd != null)
-                  _MediaButton(
-                    icon: LucideIcons.arrowDownToDot,
-                    semanticLabel: '标记片头结束',
-                    timeLabel: introEndTimeMs != null
-                        ? _formatDuration(introEndTimeMs!)
-                        : null,
-                    onPressed: onMarkIntroEnd!,
+                Expanded(
+                  child: _ProgressBar(
+                    value: progress.clamp(0.0, 1.0),
+                    height: isTv ? 6 : 4,
                   ),
-                if (onPlayNextEpisode != null)
-                  _MediaButton(
-                    icon: LucideIcons.skipForward,
-                    semanticLabel: '下一集',
-                    enabled: hasNextEpisode,
-                    onPressed: hasNextEpisode ? onPlayNextEpisode! : null,
+                ),
+                SizedBox(width: spacing),
+                Text(
+                  '${_formatDuration(positionMs)} / ${_formatDuration(durationMs)}',
+                  style: TextStyle(
+                    color: AppColors.darkText,
+                    fontSize: isTv ? 15 : 12,
                   ),
-                if (onMarkOutroStart != null)
-                  _MediaButton(
-                    icon: LucideIcons.arrowUpFromDot,
-                    semanticLabel: '标记片尾开始',
-                    timeLabel: outroStartTimeMs != null
-                        ? _formatDuration(outroStartTimeMs!)
-                        : null,
-                    onPressed: onMarkOutroStart!,
-                  ),
-                if (onSelectEpisode != null)
-                  _MediaButton(
-                    icon: LucideIcons.list,
-                    semanticLabel: '选择剧集',
-                    onPressed: onSelectEpisode!,
-                  ),
-                if (onSelectSpeed != null)
-                  _MediaButton(
-                    icon: LucideIcons.gauge,
-                    semanticLabel: '播放速度',
-                    timeLabel: playbackRate != 1.0 ? '${playbackRate}x' : null,
-                    onPressed: onSelectSpeed!,
-                  ),
-                if (onSelectSource != null)
-                  _MediaButton(
-                    icon: LucideIcons.tv,
-                    semanticLabel: '选择播放源',
-                    onPressed: onSelectSource!,
-                  ),
+                ),
               ],
             ),
+            SizedBox(height: isTv ? 14 : 10),
+            // 按钮行：手机上按钮较多时允许横向滚动。
+            if (isMobile)
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (var i = 0; i < actions.length; i++) ...[
+                      if (i > 0) SizedBox(width: spacing),
+                      buildButton(actions[i]),
+                    ],
+                  ],
+                ),
+              )
+            else
+              Wrap(
+                spacing: spacing,
+                runSpacing: spacing,
+                alignment: WrapAlignment.center,
+                children: [for (final a in actions) buildButton(a)],
+              ),
           ],
-        ],
+        ),
       ),
     );
   }
 
-  /// 是否存在媒体按钮。
-  bool get hasMediaButtons =>
-      onSelectEpisode != null ||
-      onSelectSpeed != null ||
-      onSelectSource != null ||
-      onMarkIntroEnd != null ||
-      onMarkOutroStart != null ||
-      onPlayNextEpisode != null;
+  static String _formatRate(double rate) {
+    if (rate == rate.roundToDouble()) return '${rate.toInt()}x';
+    return '${rate}x';
+  }
 
   static String _formatDuration(int milliseconds) {
     if (milliseconds <= 0) return '00:00';
@@ -549,99 +601,129 @@ class PlayerControls extends ConsumerWidget {
   }
 }
 
-/// 控制条媒体按钮。
-///
-/// 对应原 TS 版 `components/MediaButton.tsx`（37 行）。
-class _MediaButton extends StatelessWidget {
-  const _MediaButton({
+/// 控制条按钮的描述。
+class _PlayerAction {
+  const _PlayerAction({
     required this.icon,
-    required this.semanticLabel,
+    required this.label,
     required this.onPressed,
-    this.timeLabel,
+    this.badge,
     this.enabled = true,
+    this.autofocus = false,
   });
 
   final IconData icon;
-  final String semanticLabel;
-  final VoidCallback? onPressed;
-
-  /// 右上角的小标签（如倍速、时间）。
-  final String? timeLabel;
-
+  final String label;
+  final VoidCallback onPressed;
+  final String? badge;
   final bool enabled;
+  final bool autofocus;
+}
+
+/// 进度条（纯展示；拖动由触屏端的原生进度条负责）。
+class _ProgressBar extends StatelessWidget {
+  const _ProgressBar({required this.value, required this.height});
+
+  final double value;
+  final double height;
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      label: semanticLabel,
-      button: true,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            IconButton(
-              onPressed: onPressed,
-              icon: Icon(
-                icon,
-                color: enabled ? Colors.white : const Color(0xFF666666),
-                size: 24,
-              ),
-              tooltip: semanticLabel,
-            ),
-            if (timeLabel != null)
-              Positioned(
-                top: 2,
-                right: -2,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 1,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.6),
-                    borderRadius: BorderRadius.circular(3),
-                  ),
-                  child: Text(
-                    timeLabel!,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(height / 2),
+      child: LinearProgressIndicator(
+        value: value,
+        minHeight: height,
+        backgroundColor: Colors.white24,
+        valueColor: const AlwaysStoppedAnimation(AppColors.primary),
       ),
     );
   }
 }
 
-/// 控制条按钮。
+/// 控制条按钮：图标 + 文字标签，TV 端可聚焦。
 class _ControlButton extends StatelessWidget {
   const _ControlButton({
     required this.icon,
+    required this.label,
     required this.onPressed,
-    required this.semanticLabel,
+    this.badge,
+    this.enabled = true,
+    this.autofocus = false,
+    this.size = 44,
+    this.iconSize = 22,
+    this.fontSize = 12,
   });
 
   final IconData icon;
+  final String label;
   final VoidCallback onPressed;
-  final String semanticLabel;
+  final String? badge;
+  final bool enabled;
+  final bool autofocus;
+
+  final double size;
+  final double iconSize;
+  final double fontSize;
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      label: semanticLabel,
-      button: true,
-      child: InkWell(
-        onTap: onPressed,
-        borderRadius: BorderRadius.circular(AppRadius.medium),
+    final foreground = enabled ? Colors.white : const Color(0xFF666666);
+
+    return TvFocusCard(
+      onSelect: enabled ? onPressed : null,
+      autofocus: autofocus,
+      entry: autofocus,
+      debugLabel: label,
+      style: TvFocusStyle(
+        scale: 1.08,
+        borderColor: AppColors.primary,
+        borderWidth: 2,
+      ),
+      child: Semantics(
+        label: label,
+        button: true,
         child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: Icon(icon, color: Colors.white, size: 28),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Icon(icon, color: foreground, size: iconSize),
+                  if (badge != null)
+                    Positioned(
+                      right: -14,
+                      top: -4,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 3,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary,
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                        child: Text(
+                          badge!,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 9,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                style: TextStyle(color: foreground, fontSize: fontSize),
+              ),
+            ],
+          ),
         ),
       ),
     );
