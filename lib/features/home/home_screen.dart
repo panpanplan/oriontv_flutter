@@ -99,6 +99,17 @@ class _HomeHeader extends StatelessWidget {
             ),
           ),
           const Spacer(),
+          // TV 端没有导航容器（`ResponsiveNavigation` 在 TV 下直接返回内容），
+          // 侧边栏 / 底部 Tab 里的「直播」入口在电视上不存在，
+          // 只能放在顶栏 —— 与原版 `app/index.tsx:203` 的 TV 顶栏一致。
+          //
+          // 平板端的侧边栏已有该入口，手机端按原版隐藏直播，故只给 TV 加。
+          if (config.deviceType == DeviceType.tv)
+            _HeaderButton(
+              icon: LucideIcons.tv,
+              label: '直播',
+              onPressed: () => AppNav.live(context),
+            ),
           _HeaderButton(
             icon: LucideIcons.search,
             label: '搜索',
