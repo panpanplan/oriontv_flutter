@@ -124,10 +124,15 @@ flutter run -d <device_id> --debug
 
 ```sh
 # Android TV APK（Release）
-flutter build apk --release
+# 显式指定双 ABI：只保留电视盒子用得上的 32 / 64 位 ARM，
+# 排除 x86_64 模拟器架构，APK 体积可减少约 20MB（95MB → 75MB）。
+flutter build apk --release --target-platform android-arm,android-arm64
 
 # Android TV APK（Debug）
-flutter build apk --debug
+flutter build apk --debug --target-platform android-arm,android-arm64
+
+# 若需安装到 x86_64 模拟器，改用：
+# flutter build apk --release --target-platform android-x64
 
 # iOS / macOS
 flutter build ios --release

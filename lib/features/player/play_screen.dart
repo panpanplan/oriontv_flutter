@@ -158,6 +158,22 @@ class _PlayScreenState extends ConsumerState<PlayScreen> {
                     ),
                   ),
 
+                // 快进 / 快退浮层：遥控器左右键跳转时显示进度条，
+                // 避免控制条收起时用户在画面上看不到任何跳转反馈。
+                // 控制条已显示时由控制条自身的进度条反映目标位置，不再叠加浮层。
+                if (playerState.isSeeking && !playerState.showControls)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: SeekIndicator(
+                      seekPosition: playerState.seekPosition,
+                      positionMs: playerState.seekTargetMs ?? 0,
+                      durationMs: playerState.status.durationMillis,
+                      deltaMs: playerState.seekDeltaMs,
+                    ),
+                  ),
+
                 // 顶部信息栏（含返回按钮），与底部控制条同步显隐
                 if (playerState.showControls)
                   Positioned(
@@ -180,9 +196,16 @@ class _PlayScreenState extends ConsumerState<PlayScreen> {
                     right: 0,
                     bottom: 0,
                     child: PlayerControls(
-                      progress: playerState.progressPosition,
+                      // 跳转中用目标位置渲染进度，避免播放器位置回报滞后
+                      // 导致进度条看起来没动。
+                      progress: playerState.isSeeking
+                          ? playerState.seekPosition
+                          : playerState.progressPosition,
                       durationMs: playerState.status.durationMillis,
-                      positionMs: playerState.status.positionMillis,
+                      positionMs: playerState.isSeeking
+                          ? (playerState.seekTargetMs ??
+                              playerState.status.positionMillis)
+                          : playerState.status.positionMillis,
                       introEndTimeMs: playerState.introEndTime,
                       outroStartTimeMs: playerState.outroStartTime,
                       playbackRate: playerState.playbackRate,

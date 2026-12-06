@@ -30,7 +30,12 @@ class _FakePlayerNotifier extends PlayerNotifier {
   );
 
   @override
-  void seek(int durationMillis) => seeks.add(durationMillis);
+  void seek(int durationMillis) {
+    seeks.add(durationMillis);
+    // 走真实逻辑，让 isSeeking / seekPosition 等状态同步更新，
+    // 这样才能验证快进时的进度浮层。
+    super.seek(durationMillis);
+  }
 
   @override
   void togglePlayPause() => togglePlayPauseCalls++;
@@ -54,15 +59,33 @@ class _PlayerHarness extends ConsumerWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
+              // 与 PlayScreen 一致：控制条收起时，快进浮层负责显示进度。
+              if (player.isSeeking && !player.showControls)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: SeekIndicator(
+                    seekPosition: player.seekPosition,
+                    positionMs: player.seekTargetMs ?? 0,
+                    durationMs: player.status.durationMillis,
+                    deltaMs: player.seekDeltaMs,
+                  ),
+                ),
+
               if (player.showControls)
                 Positioned(
                   left: 0,
                   right: 0,
                   bottom: 0,
                   child: PlayerControls(
-                    progress: 0.1,
+                    progress: player.isSeeking
+                        ? player.seekPosition
+                        : player.progressPosition,
                     durationMs: player.status.durationMillis,
-                    positionMs: player.status.positionMillis,
+                    positionMs: player.isSeeking
+                        ? (player.seekTargetMs ?? player.status.positionMillis)
+                        : player.status.positionMillis,
                     playbackRate: player.playbackRate,
                     hasNextEpisode: true,
                     isPlaying: player.status.isPlaying,
@@ -124,6 +147,7 @@ void main() {
   /// 否则框架会报「Timer 仍挂起」（tearDown 晚于该检查，来不及）。
   void cancelTimers() {
     container.read(remoteControlProvider.notifier).cancelTimersForTest();
+    container.read(playerProvider.notifier).cancelTimersForTest();
   }
 
   Future<void> pumpPlayer(
@@ -191,6 +215,68 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(fake.state.showControls, isTrue);
+    cancelTimers();
+  });
+
+  testWidgets('控制条隐藏时，遥控器右键快进会显示进度浮层', (tester) async {
+    await pumpPlayer(tester, showControls: false);
+
+    // 修复前：快进完全没有画面反馈，用户看不到跳到了哪里。
+    expect(find.byType(SeekIndicator), findsNothing);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+
+    expect(find.byType(SeekIndicator), findsOneWidget);
+    // 浮层展示目标位置（60s + 20s = 80s）与总时长。
+    expect(find.text('01:20 / 10:00'), findsOneWidget);
+    // 快进方向与幅度。
+    expect(find.text('快进 20 秒'), findsOneWidget);
+
+    cancelTimers();
+  });
+
+  testWidgets('控制条隐藏时，遥控器左键快退会显示快退浮层', (tester) async {
+    await pumpPlayer(tester, showControls: false);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pump();
+
+    expect(find.byType(SeekIndicator), findsOneWidget);
+    expect(find.text('快退 20 秒'), findsOneWidget);
+    expect(find.text('00:40 / 10:00'), findsOneWidget);
+
+    cancelTimers();
+  });
+
+  testWidgets('连续快进时，目标位置以上一次目标为基准累加', (tester) async {
+    await pumpPlayer(tester, showControls: false);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+
+    // 播放器的位置回报滞后于跳转指令，若以实际位置为基准，
+    // 第二次快进仍会跳到 80s（而不是 100s）。
+    expect(fake.state.seekTargetMs, 100000);
+    expect(find.text('01:40 / 10:00'), findsOneWidget);
+
+    cancelTimers();
+  });
+
+  testWidgets('控制条显示时，快进浮层不叠加，由控制条进度条体现', (
+    tester,
+  ) async {
+    await pumpPlayer(tester, showControls: true);
+
+    // 控制条显示时方向键归焦点系统，按钮上的快进才会触发跳转。
+    fake.seek(20000);
+    await tester.pump();
+
+    expect(find.byType(SeekIndicator), findsNothing);
+    expect(find.byType(PlayerControls), findsOneWidget);
+
     cancelTimers();
   });
 }

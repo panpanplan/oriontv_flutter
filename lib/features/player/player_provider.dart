@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/models/api_models.dart';
@@ -34,6 +35,8 @@ class PlayerState {
     this.showSpeedModal = false,
     this.isSeeking = false,
     this.seekPosition = 0,
+    this.seekTargetMs,
+    this.seekDeltaMs = 0,
     this.progressPosition = 0,
     this.initialPosition = 0,
     this.playbackRate = 1.0,
@@ -59,6 +62,16 @@ class PlayerState {
 
   /// 拖动中的进度比例（0.0 ~ 1.0）。
   final double seekPosition;
+
+  /// 本次跳转的目标位置（毫秒）。
+  ///
+  /// 遥控器长按连续快进时，播放器的位置回报滞后于跳转指令，
+  /// 因此下一跳要以「上一次的目标位置」为基准累加，才能真正连续前进。
+  /// 未在跳转中时为 null。
+  final int? seekTargetMs;
+
+  /// 本次跳转的方向与幅度（毫秒）：正数为快进，负数为快退，0 表示无方向。
+  final int seekDeltaMs;
 
   /// 当前播放进度比例（0.0 ~ 1.0）。
   final double progressPosition;
@@ -96,6 +109,9 @@ class PlayerState {
     bool? showSpeedModal,
     bool? isSeeking,
     double? seekPosition,
+    int? seekTargetMs,
+    bool clearSeekTargetMs = false,
+    int? seekDeltaMs,
     double? progressPosition,
     int? initialPosition,
     double? playbackRate,
@@ -115,6 +131,9 @@ class PlayerState {
       showSpeedModal: showSpeedModal ?? this.showSpeedModal,
       isSeeking: isSeeking ?? this.isSeeking,
       seekPosition: seekPosition ?? this.seekPosition,
+      seekTargetMs:
+          clearSeekTargetMs ? null : (seekTargetMs ?? this.seekTargetMs),
+      seekDeltaMs: seekDeltaMs ?? this.seekDeltaMs,
       progressPosition: progressPosition ?? this.progressPosition,
       initialPosition: initialPosition ?? this.initialPosition,
       playbackRate: playbackRate ?? this.playbackRate,
@@ -205,6 +224,17 @@ class PlayerNotifier extends Notifier<PlayerState> {
     seekToHandler = null;
     togglePlayPauseHandler = null;
     setRateHandler = null;
+  }
+
+  /// 取消全部挂起计时器（进度条跳转超时 + 播放记录节流）。
+  ///
+  /// 供测试在结束时清理挂起的计时器。
+  @visibleForTesting
+  void cancelTimersForTest() {
+    _seekTimeout?.cancel();
+    _seekTimeout = null;
+    _recordSaveThrottleTimer?.cancel();
+    _recordSaveThrottleTimer = null;
   }
 
   @override
@@ -349,14 +379,18 @@ class PlayerNotifier extends Notifier<PlayerState> {
   /// 拖动进度条（相对当前时间的偏移，单位毫秒）。
   ///
   /// 对应原 TS 版 `seek()`（`playerStore.ts:275`）。
+  ///
+  /// 连续快进（遥控器长按）时，播放器的位置回报滞后于跳转指令，
+  /// 因此这里以「上一次的目标位置」为基准累加，保证长按能连续前进。
   void seek(int durationMillis) {
     final status = state.status;
     if (!status.isLoaded || status.durationMillis <= 0) return;
 
-    final newPosition = (status.positionMillis + durationMillis)
+    final base = state.seekTargetMs ?? status.positionMillis;
+    final newPosition = (base + durationMillis)
         .clamp(0, status.durationMillis)
         .toInt();
-    _applySeek(newPosition);
+    _applySeek(newPosition, deltaMs: durationMillis);
   }
 
   /// 跳转到指定位置（毫秒）。
@@ -368,8 +402,10 @@ class PlayerNotifier extends Notifier<PlayerState> {
     _applySeek(newPosition);
   }
 
-  /// 执行跳转：通知控制器，并更新「拖动中」UI 状态（1 秒后自动清除）。
-  void _applySeek(int newPosition) {
+  /// 执行跳转：通知控制器，并更新「跳转中」UI 状态（1 秒后自动清除）。
+  ///
+  /// [deltaMs] 为本次跳转的方向与幅度，用于在画面上提示快进 / 快退。
+  void _applySeek(int newPosition, {int deltaMs = 0}) {
     final duration = state.status.durationMillis;
     if (duration <= 0) return;
 
@@ -378,11 +414,13 @@ class PlayerNotifier extends Notifier<PlayerState> {
     state = state.copyWith(
       isSeeking: true,
       seekPosition: newPosition / duration,
+      seekTargetMs: newPosition,
+      seekDeltaMs: deltaMs,
     );
 
     _seekTimeout?.cancel();
     _seekTimeout = Timer(const Duration(seconds: 1), () {
-      state = state.copyWith(isSeeking: false);
+      state = state.copyWith(isSeeking: false, clearSeekTargetMs: true);
     });
   }
 

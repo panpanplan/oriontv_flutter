@@ -493,7 +493,7 @@ class PlayerControls extends ConsumerWidget {
           icon: Icons.arrow_downward,
           label: '片头止',
           badge: introEndTimeMs != null
-              ? _formatDuration(introEndTimeMs!)
+              ? formatDuration(introEndTimeMs!)
               : null,
           onPressed: onMarkIntroEnd!,
         ),
@@ -502,7 +502,7 @@ class PlayerControls extends ConsumerWidget {
           icon: Icons.arrow_upward,
           label: '片尾起',
           badge: outroStartTimeMs != null
-              ? _formatDuration(outroStartTimeMs!)
+              ? formatDuration(outroStartTimeMs!)
               : null,
           onPressed: onMarkOutroStart!,
         ),
@@ -545,7 +545,7 @@ class PlayerControls extends ConsumerWidget {
                 ),
                 SizedBox(width: spacing),
                 Text(
-                  '${_formatDuration(positionMs)} / ${_formatDuration(durationMs)}',
+                  '${formatDuration(positionMs)} / ${formatDuration(durationMs)}',
                   style: TextStyle(
                     color: AppColors.darkText,
                     fontSize: isTv ? 15 : 12,
@@ -585,7 +585,7 @@ class PlayerControls extends ConsumerWidget {
     return '${rate}x';
   }
 
-  static String _formatDuration(int milliseconds) {
+  static String formatDuration(int milliseconds) {
     if (milliseconds <= 0) return '00:00';
     final totalSeconds = milliseconds ~/ 1000;
     final hours = totalSeconds ~/ 3600;
@@ -598,6 +598,120 @@ class PlayerControls extends ConsumerWidget {
       return '$hours:$mm:$ss';
     }
     return '$mm:$ss';
+  }
+}
+
+/// 快进 / 快退时的进度浮层。
+///
+/// TV 端遥控器左右键在控制条收起时直接触发快进 / 快退，此时画面上
+/// 没有任何进度反馈，用户不知道跳到了哪里。本浮层在跳转期间显示
+/// 目标进度、目标时间与跳转幅度，停止操作 1 秒后自动消失
+/// （由 `PlayerState.isSeeking` 控制）。
+class SeekIndicator extends ConsumerWidget {
+  const SeekIndicator({
+    super.key,
+    required this.seekPosition,
+    required this.positionMs,
+    required this.durationMs,
+    required this.deltaMs,
+  });
+
+  /// 目标进度比例（0.0 ~ 1.0）。
+  final double seekPosition;
+
+  /// 目标播放位置（毫秒）。
+  final int positionMs;
+
+  /// 总时长（毫秒）。
+  final int durationMs;
+
+  /// 本次跳转的方向与幅度（毫秒）：正数为快进，负数为快退，0 表示无方向。
+  final int deltaMs;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final deviceType = ref.watch(
+      responsiveConfigProvider.select((c) => c.deviceType),
+    );
+    final isTv = deviceType == DeviceType.tv;
+
+    final isForward = deltaMs > 0;
+    final isBackward = deltaMs < 0;
+    final seconds = deltaMs.abs() ~/ 1000;
+
+    final iconSize = isTv ? 28.0 : 22.0;
+    final titleSize = isTv ? 20.0 : 16.0;
+    final timeSize = isTv ? 18.0 : 14.0;
+
+    return IgnorePointer(
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: Padding(
+          padding: EdgeInsets.only(
+            bottom: isTv ? 96 : 64,
+            left: isTv ? 48 : 16,
+            right: isTv ? 48 : 16,
+          ),
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 720),
+            padding: EdgeInsets.symmetric(
+              horizontal: isTv ? 24 : 16,
+              vertical: isTv ? 18 : 12,
+            ),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.65),
+              borderRadius: BorderRadius.circular(AppRadius.large),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    if (isForward)
+                      Icon(
+                        Icons.fast_forward,
+                        color: AppColors.primary,
+                        size: iconSize,
+                      )
+                    else if (isBackward)
+                      Icon(
+                        Icons.fast_rewind,
+                        color: AppColors.primary,
+                        size: iconSize,
+                      ),
+                    if (isForward || isBackward) const SizedBox(width: 8),
+                    Text(
+                      isForward
+                          ? '快进 $seconds 秒'
+                          : (isBackward ? '快退 $seconds 秒' : '跳转'),
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: titleSize,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '${PlayerControls.formatDuration(positionMs)}'
+                      ' / ${PlayerControls.formatDuration(durationMs)}',
+                      style: TextStyle(
+                        color: AppColors.darkText,
+                        fontSize: timeSize,
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: isTv ? 14 : 10),
+                _ProgressBar(
+                  value: seekPosition.clamp(0.0, 1.0),
+                  height: isTv ? 6 : 4,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
