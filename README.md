@@ -18,7 +18,7 @@ OrionTV 的 **Flutter 重写版**：在复刻 React Native TVOS 原版（OrionTV
 - **手机扫码遥控**: 内置 HTTP 服务（端口 `12346`），手机扫码后向电视发送文本指令。
 - **会话保持**: 显式引入 Cookie 持久化，杀进程重启后仍保持登录态。
 - **应用内更新**: Android 端自动检查更新、下载并安装 APK。
-- **深链支持**: 注册 `oriontv://` 与 `com.oriontv://` scheme。
+- **深链支持**: 注册 `oriontv://` 与 `com.oriontv.flutter://` scheme。
 
 ## 🛠️ 技术栈
 
