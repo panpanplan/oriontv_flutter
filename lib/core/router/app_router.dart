@@ -144,6 +144,20 @@ class CurrentRouteNotifier extends Notifier<String> {
     if (state == path) return;
     state = path;
   }
+
+  /// 延迟写入当前路由。
+  ///
+  /// [CurrentRouteObserver] 的回调发生在 Navigator 推送 / 弹出路由的过程中，
+  /// 此时正处于 widget 树的构建期，直接写 Provider 会触发 Riverpod 的
+  /// 「Tried to modify a provider while the widget tree was building」，
+  /// 异常向上冒泡打断 Navigator 的历史更新流程，最终表现为：
+  /// 路由没有真正入栈、点击导航栏毫无反应。
+  ///
+  /// 用微任务把写入推迟到本轮构建结束之后，即可避免该冲突。
+  void setDeferred(String path) {
+    if (state == path) return;
+    Future.microtask(() => set(path));
+  }
 }
 
 /// 路由观察器：把当前路由同步到 [currentRouteProvider]。

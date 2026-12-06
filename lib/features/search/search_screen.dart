@@ -69,14 +69,17 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       if (message == null || message.isEmpty) return;
       if (next.targetPage != 'search') return;
 
-      _controller.text = message;
-      _controller.selection =
-          TextSelection.collapsed(offset: message.length);
-      ref.read(searchProvider.notifier).search(message);
-
-      // 消费后清空，避免重复触发。
+      // 延迟到本轮构建结束后再写 Provider：ref.listen 的回调可能发生在
+      // widget 树构建期，此时同步修改 Provider 会触发 Riverpod 的
+      // 「构建期修改 Provider」异常。
       Future.microtask(() {
         if (!mounted) return;
+
+        _controller.text = message;
+        _controller.selection = TextSelection.collapsed(offset: message.length);
+        ref.read(searchProvider.notifier).search(message);
+
+        // 消费后清空，避免重复触发。
         ref.read(remoteControlStoreProvider.notifier).clearMessage();
       });
     });

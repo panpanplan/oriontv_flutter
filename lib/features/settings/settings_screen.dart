@@ -49,10 +49,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       // 带 targetPage 的消息由目标页处理（搜索页）。
       if (next.targetPage != null) return;
 
-      _handleRemoteInput(message);
-
+      // 延迟到本轮构建结束后再写 Provider：ref.listen 的回调可能发生在
+      // widget 树构建期，此时同步修改 Provider 会触发 Riverpod 的
+      // 「构建期修改 Provider」异常。
       Future.microtask(() {
         if (!mounted) return;
+        _handleRemoteInput(message);
+
         ref.read(remoteControlStoreProvider.notifier).clearMessage();
       });
     });

@@ -129,8 +129,13 @@ class _OrionTVAppState extends ConsumerState<OrionTVApp> {
       initialLocation: AppRouter.home,
       observers: [
         // 记录当前路由，供挂载在路由树之外的全局弹窗判断所在页面。
+        //
+        // 必须用延迟写入：路由观察器的回调发生在 Navigator 推送 / 弹出路由的
+        // 过程中，也就是 widget 树构建期。此处同步写 Provider 会触发
+        // Riverpod 的「构建期修改 Provider」异常，异常打断 Navigator 的
+        // 历史更新流程，表现为点击导航栏没有反应、路由没有真正入栈。
         CurrentRouteObserver((path) {
-          ref.read(currentRouteProvider.notifier).set(path);
+          ref.read(currentRouteProvider.notifier).setDeferred(path);
         }),
       ],
       routes: [
