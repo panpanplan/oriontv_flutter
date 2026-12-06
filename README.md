@@ -63,9 +63,31 @@ oriontv_flutter/
 │   └── main.dart        # 应用入口
 ├── test/                # 单元测试（62 个用例）
 ├── assets/              # 静态资源（images / fonts / tv_icons，其中 images 已在 pubspec 中声明）
+├── tool/icons/          # 图标母版与生成脚本
 ├── android/ ios/ macos/ windows/ linux/ web/  # 平台原生工程
 └── pubspec.yaml         # 依赖与版本配置
 ```
+
+## 🎨 应用图标
+
+图标由 `tool/icons/icon_master.svg` 母版派生，六个平台的资源全部由脚本统一生成：
+
+```sh
+npm i -g sharp            # 依赖：SVG → PNG 光栅化
+node tool/icons/gen_icons.js
+```
+
+**设计含义**：深空底色上的品牌绿播放键，与「猎户座腰带」三星沿对角线呼应 —— 兼具体现视频播放属性与 Orion（猎户座）的命名。
+
+各平台规范差异由脚本自动处理：
+
+| 平台 | 处理方式 |
+|---|---|
+| iOS | 方形无圆角、无透明通道（系统自行裁切遮罩） |
+| macOS | 圆角矩形（约 22.37% 圆角）+ 四周 10% 留白，符合 Apple 图标规范 |
+| Android | 5 档密度 mipmap + 自适应图标（背景色 + 透明前景层，图形限制在中心 66/108 安全区） |
+| Android TV | 320×180 横版启动器横幅 |
+| Web | favicon、PWA 图标、maskable 图标（内容缩进中心 80% 安全区） |
 
 ## 🚀 快速开始
 

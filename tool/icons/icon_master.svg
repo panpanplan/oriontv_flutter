@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <!-- 深空背景 -->
+    <radialGradient id="bg" cx="50%" cy="40%" r="75%">
+      <stop offset="0%" stop-color="#22303F"/>
+      <stop offset="52%" stop-color="#131A23"/>
+      <stop offset="100%" stop-color="#070A0E"/>
+    </radialGradient>
+
+    <!-- 品牌绿渐变（与应用主色 #00BB5E 呼应） -->
+    <linearGradient id="play" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#12E888"/>
+      <stop offset="50%" stop-color="#00BB5E"/>
+      <stop offset="100%" stop-color="#008C44"/>
+    </linearGradient>
+
+    <!-- 播放键辉光 -->
+    <filter id="glow" x="-35%" y="-35%" width="170%" height="170%">
+      <feGaussianBlur stdDeviation="30" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <!-- 星点柔光 -->
+    <filter id="starglow" x="-150%" y="-150%" width="400%" height="400%">
+      <feGaussianBlur stdDeviation="11" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <linearGradient id="belt" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#93AAC4" stop-opacity="0.62"/>
+      <stop offset="100%" stop-color="#DCE9F7" stop-opacity="0.95"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 背景 -->
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+
+  <!-- 星尘 -->
+  <g fill="#DDE8F5">
+    <circle cx="118" cy="188" r="4" opacity="0.40"/>
+    <circle cx="196" cy="112" r="3" opacity="0.30"/>
+    <circle cx="286" cy="164" r="3.5" opacity="0.34"/>
+    <circle cx="392" cy="98" r="2.5" opacity="0.26"/>
+    <circle cx="884" cy="172" r="3.5" opacity="0.32"/>
+    <circle cx="806" cy="124" r="3" opacity="0.26"/>
+    <circle cx="930" cy="290" r="3" opacity="0.24"/>
+    <circle cx="94"  cy="520" r="3" opacity="0.26"/>
+    <circle cx="150" cy="700" r="2.5" opacity="0.22"/>
+    <circle cx="924" cy="612" r="3" opacity="0.24"/>
+    <circle cx="878" cy="836" r="3" opacity="0.20"/>
+    <circle cx="212" cy="902" r="2.5" opacity="0.18"/>
+    <circle cx="62"  cy="356" r="2.5" opacity="0.20"/>
+    <circle cx="962" cy="452" r="2.5" opacity="0.16"/>
+  </g>
+
+  <!-- 猎户座腰带：三颗星沿左下→右上对角线 -->
+  <g>
+    <line x1="226" y1="792" x2="418" y2="606" stroke="url(#belt)" stroke-width="7" stroke-linecap="round"/>
+    <circle cx="226" cy="792" r="20" fill="#C2D6EA" opacity="0.95" filter="url(#starglow)"/>
+    <circle cx="322" cy="699" r="28" fill="#EDF4FC" opacity="1"    filter="url(#starglow)"/>
+    <circle cx="418" cy="606" r="20" fill="#C2D6EA" opacity="0.95" filter="url(#starglow)"/>
+  </g>
+
+  <!-- 播放键：圆角三角形，居中偏右上，与左下星带形成对角平衡 -->
+  <g filter="url(#glow)">
+    <path d="M 494 274
+             Q 494 246 518 260
+             L 786 434
+             Q 814 448 786 462
+             L 518 636
+             Q 494 650 494 622
+             Z"
+          fill="url(#play)"/>
+  </g>
+</svg>
