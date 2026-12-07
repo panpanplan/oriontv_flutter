@@ -8,6 +8,7 @@ import '../../core/router/app_router.dart';
 import '../../core/router/back_handler.dart';
 import '../../core/theme/app_theme.dart';
 import '../tv/app_dialog.dart';
+import '../tv/app_error_state.dart';
 import '../tv/tv_focus_widgets.dart';
 import 'player_provider.dart';
 import '../player/remote_control_provider.dart';
@@ -161,11 +162,10 @@ class _PlayScreenState extends ConsumerState<PlayScreen> {
                       ),
                     )
                   else
-                    const Center(
-                      child: Text(
-                        '未找到可播放内容',
-                        style: TextStyle(color: AppColors.textSecondary),
-                      ),
+                    AppErrorState(
+                      message: '未找到可播放内容',
+                      retryLabel: '返回',
+                      onRetry: () => AppNav.back(context),
                     ),
 
                   // 快进 / 快退浮层：遥控器左右键跳转时显示进度条，

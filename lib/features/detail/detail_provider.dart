@@ -39,6 +39,7 @@ class DetailState {
     this.allSourcesLoaded = false,
     this.isFavorited = false,
     this.failedSources = const {},
+    this.currentEpisodeIndex,
   });
 
   /// 搜索关键词。
@@ -64,6 +65,11 @@ class DetailState {
   /// 已失败的源集合。换源时排除。
   final Set<String> failedSources;
 
+  /// 用户在详情页选中并进入播放的剧集索引。
+  ///
+  /// 用于剧集列表高亮当前集；切换源（[setDetail]）时重置。
+  final int? currentEpisodeIndex;
+
   DetailState copyWith({
     String? q,
     List<SearchResult>? searchResults,
@@ -76,6 +82,8 @@ class DetailState {
     bool? allSourcesLoaded,
     bool? isFavorited,
     Set<String>? failedSources,
+    int? currentEpisodeIndex,
+    bool clearCurrentEpisodeIndex = false,
   }) {
     return DetailState(
       q: q ?? this.q,
@@ -87,6 +95,9 @@ class DetailState {
       allSourcesLoaded: allSourcesLoaded ?? this.allSourcesLoaded,
       isFavorited: isFavorited ?? this.isFavorited,
       failedSources: failedSources ?? this.failedSources,
+      currentEpisodeIndex: clearCurrentEpisodeIndex
+          ? null
+          : (currentEpisodeIndex ?? this.currentEpisodeIndex),
     );
   }
 }
@@ -376,7 +387,8 @@ class DetailNotifier extends Notifier<DetailState> {
   ///
   /// 对应原 TS 版 `setDetail()`。
   Future<void> setDetail(SearchResult detail) async {
-    state = state.copyWith(detail: detail);
+    // 切换源：剧集列表已变化，重置当前集高亮。
+    state = state.copyWith(detail: detail, clearCurrentEpisodeIndex: true);
 
     final favoriteManager = ref.read(favoriteManagerProvider);
     try {
@@ -388,6 +400,11 @@ class DetailNotifier extends Notifier<DetailState> {
     } catch (_) {
       // 收藏状态查询失败不阻塞
     }
+  }
+
+  /// 记录当前选中的剧集索引（用于剧集列表高亮当前集）。
+  void setCurrentEpisode(int index) {
+    state = state.copyWith(currentEpisodeIndex: index);
   }
 
   /// 中止当前搜索。

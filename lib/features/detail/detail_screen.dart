@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons/lucide_icons.dart';
@@ -8,11 +7,13 @@ import '../../core/responsive/responsive_config.dart';
 import '../../core/router/app_router.dart';
 import '../../core/router/back_handler.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/app_cached_image.dart';
 import '../../core/widgets/styled_button.dart';
 import '../../core/widgets/responsive_navigation.dart';
 import '../../core/widgets/app_header.dart';
 import '../../data/models/api_models.dart';
 import '../../data/providers/data_providers.dart';
+import '../tv/app_error_state.dart';
 import '../tv/tv_focus_widgets.dart';
 import '../tv/tv_top_bar.dart';
 import 'detail_provider.dart';
@@ -77,21 +78,22 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
         child: CircularProgressIndicator(color: AppColors.primary),
       );
     } else if (detailState.error != null) {
-      content = Center(
-        child: Padding(
-          padding: EdgeInsets.all(config.spacing),
-          child: Text(
-            detailState.error!,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: AppColors.textSecondary),
-          ),
+      content = AppErrorState(
+        message: detailState.error!,
+        onRetry: () => _notifier.init(
+          widget.q,
+          preferredSource: widget.source,
+          id: widget.id,
         ),
       );
     } else if (detailState.detail == null) {
-      content = const Center(
-        child: Text(
-          '未找到详情信息',
-          style: TextStyle(color: AppColors.textSecondary),
+      content = AppErrorState(
+        message: '未找到详情信息',
+        retryLabel: '重新搜索',
+        onRetry: () => _notifier.init(
+          widget.q,
+          preferredSource: widget.source,
+          id: widget.id,
         ),
       );
     } else {
@@ -147,6 +149,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
     if (detail == null) return;
 
     ref.read(detailProvider.notifier).abort();
+    ref.read(detailProvider.notifier).setCurrentEpisode(episodeIndex);
 
     AppNav.play(
       context,
@@ -223,6 +226,7 @@ class _DetailContent extends ConsumerWidget {
                 config: config,
                 onSelect: onPlay,
                 compact: true,
+                selectedIndex: state.currentEpisodeIndex,
               ),
               SizedBox(height: config.spacing * 2),
             ],
@@ -258,6 +262,7 @@ class _DetailContent extends ConsumerWidget {
                               episodes: detail.episodes,
                               config: config,
                               onSelect: onPlay,
+                              selectedIndex: state.currentEpisodeIndex,
                             ),
                           ),
                         ],
@@ -612,11 +617,15 @@ class _SourceList extends ConsumerWidget {
       spacing: config.spacing,
       runSpacing: config.spacing / 2,
       children: state.searchResults
-          .map((item) {
+          .asMap()
+          .entries
+          .map((e) {
+            final index = e.key;
+            final item = e.value;
             final isSelected = state.detail?.source == item.source;
             return StyledButton(
               isSelected: isSelected,
-              entry: state.searchResults.indexOf(item) == 0,
+              entry: index == 0,
               onPressed: () =>
                   ref.read(detailProvider.notifier).setDetail(item),
               padding: EdgeInsets.symmetric(
@@ -696,11 +705,15 @@ class _EpisodeList extends StatelessWidget {
     required this.config,
     required this.onSelect,
     this.compact = false,
+    this.selectedIndex,
   });
 
   final List<String> episodes;
   final ResponsiveConfig config;
   final void Function(int index) onSelect;
+
+  /// 当前选中的剧集索引（高亮用）；null 表示未选中。
+  final int? selectedIndex;
 
   /// 单列纵向布局：内容自然撑开，由外层 ListView 统一滚动。
   final bool compact;
@@ -712,6 +725,8 @@ class _EpisodeList extends StatelessWidget {
       runSpacing: config.spacing / 2,
       children: List.generate(episodes.length, (index) {
         return StyledButton(
+          isSelected: selectedIndex == index,
+          entry: (selectedIndex ?? 0) == index,
           onPressed: () => onSelect(index),
           padding: EdgeInsets.symmetric(
             horizontal: config.spacing,
@@ -804,14 +819,11 @@ class _Poster extends StatelessWidget {
                   if (!snapshot.hasData) {
                     return Container(color: const Color(0xFF222222));
                   }
-                  return CachedNetworkImage(
+                  return AppCachedImage(
                     imageUrl: url,
                     httpHeaders: snapshot.data,
-                    fit: BoxFit.cover,
-                    placeholder: (_, _) =>
-                        Container(color: const Color(0xFF222222)),
-                    errorWidget: (_, _, _) =>
-                        Container(color: const Color(0xFF222222)),
+                    width: width,
+                    height: width * 1.5,
                   );
                 },
               ),

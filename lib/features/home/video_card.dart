@@ -1,10 +1,10 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 
 import '../../core/router/app_router.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/app_cached_image.dart';
 import '../../data/providers/data_providers.dart';
 import '../tv/app_dialog.dart';
 import '../tv/tv_focus_widgets.dart';
@@ -246,14 +246,11 @@ class _Poster extends StatelessWidget {
                       if (!snapshot.hasData) {
                         return Container(color: const Color(0xFF222222));
                       }
-                      return CachedNetworkImage(
+                      return AppCachedImage(
                         imageUrl: posterUrl,
                         httpHeaders: snapshot.data,
-                        fit: BoxFit.cover,
-                        placeholder: (_, _) =>
-                            Container(color: const Color(0xFF222222)),
-                        errorWidget: (_, _, _) =>
-                            Container(color: const Color(0xFF222222)),
+                        width: w,
+                        height: h,
                       );
                     },
                   ),
