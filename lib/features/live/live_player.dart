@@ -6,6 +6,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../player/playback_error_classifier.dart';
 import '../player/player_provider.dart';
 import '../player/video_player_view.dart';
+import '../tv/tv_focus_widgets.dart';
 
 /// 直播播放器。
 ///
@@ -20,6 +21,8 @@ class LivePlayer extends StatefulWidget {
     super.key,
     required this.streamUrl,
     this.channelTitle,
+    this.isFullscreen = false,
+    this.onToggleFullscreen,
   });
 
   /// 直播地址。为 null 时提示「按向下键选择频道」。
@@ -27,6 +30,12 @@ class LivePlayer extends StatefulWidget {
 
   /// 频道名浮层文案。
   final String? channelTitle;
+
+  /// 是否处于全屏，决定右上角按钮图标。
+  final bool isFullscreen;
+
+  /// 切换全屏的回调。为 null 时不显示全屏按钮（纯播放场景）。
+  final VoidCallback? onToggleFullscreen;
 
   @override
   State<LivePlayer> createState() => _LivePlayerState();
@@ -149,6 +158,22 @@ class _LivePlayerState extends State<LivePlayer> {
               child: Text(
                 title,
                 style: const TextStyle(color: Colors.white, fontSize: 18),
+              ),
+            ),
+          ),
+        if (widget.onToggleFullscreen != null)
+          Positioned(
+            top: 20,
+            right: 20,
+            // TvFocusCard：TV 中心键 / 鼠标点击均可触发，且不抢初始焦点。
+            child: TvFocusCard(
+              onSelect: widget.onToggleFullscreen,
+              padding: const EdgeInsets.all(8),
+              child: Icon(
+                widget.isFullscreen
+                    ? Icons.fullscreen_exit
+                    : Icons.fullscreen,
+                color: Colors.white,
               ),
             ),
           ),

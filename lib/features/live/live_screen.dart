@@ -1,10 +1,13 @@
 import 'package:dpad/dpad.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons/lucide_icons.dart';
+import 'package:window_manager/window_manager.dart';
 
 import '../../core/responsive/device_type.dart';
+import '../../core/responsive/platform_capabilities.dart';
 import '../../core/responsive/responsive_config.dart';
 import '../../core/router/back_handler.dart';
 import '../../core/theme/app_theme.dart';
@@ -26,6 +29,15 @@ class LiveScreen extends ConsumerStatefulWidget {
 }
 
 class _LiveScreenState extends ConsumerState<LiveScreen> {
+  /// 是否处于全屏（隐藏顶栏 + 桌面窗口全屏 + 手机横屏）。
+  bool _isFullscreen = false;
+
+  /// 是否需要方向锁定（仅 Android / iOS 真机，不含 Web 与桌面）。
+  bool get _needsOrientationLock =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
   @override
   void initState() {
     super.initState();
@@ -35,15 +47,58 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
   }
 
   @override
+  void dispose() {
+    // 离开直播页时恢复：窗口非全屏、恢复竖屏，避免影响其他页面。
+    if (_isFullscreen) {
+      _exitFullscreen();
+    }
+    super.dispose();
+  }
+
+  /// 切换全屏：桌面端切换窗口全屏，手机端切换横屏，全平台隐藏/恢复顶栏。
+  Future<void> _toggleFullscreen() async {
+    final next = !_isFullscreen;
+    if (isDesktopPlatform) {
+      await windowManager.setFullScreen(next);
+    }
+    if (_needsOrientationLock) {
+      await SystemChrome.setPreferredOrientations(
+        next
+            ? [
+                DeviceOrientation.landscapeLeft,
+                DeviceOrientation.landscapeRight,
+              ]
+            : [DeviceOrientation.portraitUp],
+      );
+    }
+    if (mounted) {
+      setState(() => _isFullscreen = next);
+    }
+  }
+
+  /// 退出全屏（dispose 时同步触发，不等待异步完成）。
+  void _exitFullscreen() {
+    if (isDesktopPlatform) {
+      windowManager.setFullScreen(false);
+    }
+    if (_needsOrientationLock) {
+      SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final state = ref.watch(liveProvider);
     final config = ref.watch(responsiveConfigProvider);
 
     final content = _buildContent(context, config, state);
 
-    // TV 端：统一顶栏导航 + 内容区；不套导航外壳（原版 `live.tsx:227-229`）。
     Widget body;
-    if (config.deviceType == DeviceType.tv) {
+    if (_isFullscreen) {
+      // 全屏：隐藏顶栏，视频铺满整个屏幕。
+      body = content;
+    } else if (config.deviceType == DeviceType.tv) {
+      // TV 端：统一顶栏导航 + 内容区；不套导航外壳（原版 `live.tsx:227-229`）。
       body = Column(
         children: [
           const TvTopBar(showBack: true),
@@ -63,8 +118,18 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.darkBackground,
-      // 系统返回键：能退上一页就退，退无可退时走「再按一次退出应用」。
-      body: BackHandler(child: body),
+      // 系统返回键：全屏时先退出全屏；否则能退上一页就退，
+      // 退无可退时走「再按一次退出应用」。
+      body: BackHandler(
+        onBack: () {
+          if (_isFullscreen) {
+            _toggleFullscreen();
+            return true;
+          }
+          return false;
+        },
+        child: body,
+      ),
     );
   }
 
@@ -79,6 +144,8 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
     Widget player = LivePlayer(
       streamUrl: channel?.url,
       channelTitle: state.channelTitle,
+      isFullscreen: _isFullscreen,
+      onToggleFullscreen: _toggleFullscreen,
     );
 
     // TV / 桌面大屏用方向键操作：下键打开频道列表，左右键切换频道。
@@ -151,7 +218,9 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
         notifier.changeChannel(next: true);
         return KeyEventResult.handled;
       case TraversalDirection.up:
-        return KeyEventResult.ignored;
+        // 上键切换全屏（隐藏/恢复顶栏，桌面窗口全屏，手机横屏）。
+        _toggleFullscreen();
+        return KeyEventResult.handled;
     }
   }
 
