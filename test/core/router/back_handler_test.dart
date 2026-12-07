@@ -22,6 +22,14 @@ import 'package:oriontv_flutter/core/router/back_handler.dart';
 /// 交由应用决定行为。
 void main() {
   late GoRouter router;
+  late DateTime fakeNow;
+
+  setUp(() {
+    // 用假时钟驱动返回键合并窗口，避免真机时间让测试产生时序依赖。
+    fakeNow = DateTime(2024);
+    backEventClock = () => fakeNow;
+    resetBackEventCoalescingForTest();
+  });
 
   Future<void> pumpApp(
     WidgetTester tester, {
@@ -41,7 +49,15 @@ void main() {
         ),
         GoRoute(
           path: AppRouter.settings,
-          builder: (context, state) => const Scaffold(body: Text('设置页')),
+          builder: (context, state) => const Scaffold(
+            body: BackHandler(child: Center(child: Text('设置页'))),
+          ),
+        ),
+        GoRoute(
+          path: AppRouter.live,
+          builder: (context, state) => const Scaffold(
+            body: BackHandler(child: Center(child: Text('直播页'))),
+          ),
         ),
       ],
     );
@@ -87,6 +103,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(exitCalls, 0);
     expect(find.text('首页'), findsOneWidget);
+
+    // 越过重复回调合并窗口，模拟用户真实的两下按键。
+    fakeNow = fakeNow.add(kBackEventCoalesceWindow);
 
     // 第二次按下：确认退出。
     await tester.binding.handlePopRoute();
@@ -143,5 +162,55 @@ void main() {
 
     expect(find.text('设置页'), findsNothing);
     expect(find.text('首页'), findsOneWidget);
+  });
+
+  testWidgets('同一次返回键的两条通道只弹出一层路由', (tester) async {
+    await pumpApp(tester);
+
+    router.push(AppRouter.settings);
+    router.push(AppRouter.live);
+    await tester.pumpAndSettle();
+    expect(find.text('直播页'), findsOneWidget);
+
+    // Android TV 上按键事件回退与 popRoute 可能各调用一次处理函数；
+    // 合并后只应退到「设置页」，不能连退到「首页」。
+    await tester.binding.handlePopRoute();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(find.text('设置页'), findsOneWidget);
+    expect(find.text('首页'), findsNothing);
+  });
+
+  testWidgets('同一次返回键的两条通道不会把二次确认当成两次按下', (tester) async {
+    await pumpApp(tester);
+
+    var exitCalls = 0;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'SystemNavigator.pop') exitCalls++;
+        return null;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      );
+    });
+
+    // 同一帧内的两次回调视为一次按下：只提示，不退出。
+    await tester.binding.handlePopRoute();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(exitCalls, 0);
+    expect(find.text('首页'), findsOneWidget);
+
+    // 合并窗口过后再次按下才算第二次。
+    fakeNow = fakeNow.add(kBackEventCoalesceWindow);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(exitCalls, 1);
   });
 }
