@@ -8,6 +8,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/app_header.dart';
 import '../../core/widgets/responsive_navigation.dart';
 import '../home/video_card.dart';
+import '../tv/app_error_state.dart';
 import '../tv/tv_top_bar.dart';
 import 'favorites_provider.dart';
 
@@ -99,11 +100,9 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
     }
 
     if (state.error != null) {
-      return Center(
-        child: Text(
-          state.error!,
-          style: const TextStyle(color: AppColors.textSecondary),
-        ),
+      return AppErrorState(
+        message: state.error!,
+        onRetry: () => ref.read(favoritesProvider.notifier).fetchFavorites(),
       );
     }
 

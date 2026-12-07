@@ -169,6 +169,7 @@ class HomeState {
     this.loading = true,
     this.loadingMore = false,
     this.error,
+    this.loadMoreError,
     this.pageStart = 0,
     this.hasMore = true,
   });
@@ -178,7 +179,14 @@ class HomeState {
   final List<HomeRowItem> contentData;
   final bool loading;
   final bool loadingMore;
+
+  /// 首次加载失败的错误（此时列表为空，走全屏错误态）。
   final String? error;
+
+  /// 分页加载失败的错误（列表已有内容，仅在底部提示并可重试）。
+  ///
+  /// 与 [error] 分离：分页失败不应清空已展示的列表。
+  final String? loadMoreError;
 
   /// 已加载的条目数（分页偏移）。
   final int pageStart;
@@ -194,6 +202,8 @@ class HomeState {
     bool? loadingMore,
     String? error,
     bool clearError = false,
+    String? loadMoreError,
+    bool clearLoadMoreError = false,
     int? pageStart,
     bool? hasMore,
   }) {
@@ -204,6 +214,9 @@ class HomeState {
       loading: loading ?? this.loading,
       loadingMore: loadingMore ?? this.loadingMore,
       error: clearError ? null : (error ?? this.error),
+      loadMoreError: clearLoadMoreError
+          ? null
+          : (loadMoreError ?? this.loadMoreError),
       pageStart: pageStart ?? this.pageStart,
       hasMore: hasMore ?? this.hasMore,
     );
@@ -237,6 +250,7 @@ class HomeNotifier extends Notifier<HomeState> {
       pageStart: 0,
       hasMore: true,
       clearError: true,
+      clearLoadMoreError: true,
     );
 
     try {
@@ -272,9 +286,11 @@ class HomeNotifier extends Notifier<HomeState> {
       }
       await _loadDouban(pageStart: state.pageStart);
     } catch (error) {
+      // 分页失败：只标记 loadMoreError，保留已展示的列表，
+      // 由 UI 在底部显示「重试」，而不是替换成全屏错误页。
       state = state.copyWith(
         loadingMore: false,
-        error: '加载失败：$error',
+        loadMoreError: '加载失败：$error',
       );
     }
   }
@@ -351,6 +367,7 @@ class HomeNotifier extends Notifier<HomeState> {
         loadingMore: false,
         hasMore: false,
         pageStart: items.length,
+        clearLoadMoreError: true,
       );
       return;
     }
@@ -391,6 +408,7 @@ class HomeNotifier extends Notifier<HomeState> {
       loadingMore: false,
       hasMore: allItems.isNotEmpty,
       pageStart: pageStart + 1,
+      clearLoadMoreError: true,
     );
   }
 
@@ -415,5 +433,16 @@ class HomeNotifier extends Notifier<HomeState> {
   /// 清除错误。
   void clearError() {
     state = state.copyWith(clearError: true);
+  }
+
+  /// 清除分页加载错误。
+  void clearLoadMoreError() {
+    state = state.copyWith(clearLoadMoreError: true);
+  }
+
+  /// 重试分页加载（底部错误态的「重试」按钮调用）。
+  Future<void> retryLoadMore() async {
+    state = state.copyWith(clearLoadMoreError: true);
+    await loadMoreData();
   }
 }

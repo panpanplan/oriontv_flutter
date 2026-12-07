@@ -72,14 +72,8 @@ class SearchNotifier extends Notifier<SearchState> {
 
     try {
       final results = await ref.read(apiClientProvider).searchVideos(trimmed);
-      if (results.isEmpty) {
-        state = state.copyWith(
-          results: const [],
-          loading: false,
-          error: '没有找到相关内容',
-        );
-        return;
-      }
+      // 无结果不是错误：清空结果即可，由 UI 依据 keyword 非空显示中性文案，
+      // 避免把「没搜到」渲染成红色错误误导用户。
       state = state.copyWith(
         results: results,
         loading: false,

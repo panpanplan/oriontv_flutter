@@ -9,6 +9,7 @@ import '../../core/router/app_router.dart';
 import '../../core/router/back_handler.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/responsive_navigation.dart';
+import '../tv/app_error_state.dart';
 import '../tv/tv_focus_widgets.dart';
 import '../tv/tv_top_bar.dart';
 import 'home_provider.dart';
@@ -280,22 +281,9 @@ class _ContentAreaState extends ConsumerState<_ContentArea> {
     }
 
     if (state.error != null) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              state.error!,
-              style: const TextStyle(color: AppColors.textSecondary),
-            ),
-            const SizedBox(height: 12),
-            ElevatedButton(
-              onPressed: () =>
-                  ref.read(homeProvider.notifier).fetchInitialData(),
-              child: const Text('重试'),
-            ),
-          ],
-        ),
+      return AppErrorState(
+        message: state.error!,
+        onRetry: () => ref.read(homeProvider.notifier).fetchInitialData(),
       );
     }
 
@@ -310,37 +298,97 @@ class _ContentAreaState extends ConsumerState<_ContentArea> {
 
     final columns = widget.config.columns;
 
-    return DpadRegion(
-      memoryKey: 'home/grid',
-      child: GridView.builder(
-        controller: _scrollController,
-        padding: EdgeInsets.all(widget.config.spacing),
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: columns,
-          mainAxisSpacing: widget.config.spacing,
-          crossAxisSpacing: widget.config.spacing,
-          childAspectRatio: widget.config.cardWidth / widget.config.cardHeight,
+    return Column(
+      children: [
+        Expanded(
+          child: DpadRegion(
+            memoryKey: 'home/grid',
+            child: GridView.builder(
+              controller: _scrollController,
+              padding: EdgeInsets.all(widget.config.spacing),
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: columns,
+                mainAxisSpacing: widget.config.spacing,
+                crossAxisSpacing: widget.config.spacing,
+                childAspectRatio: widget.config.cardWidth / widget.config.cardHeight,
+              ),
+              itemCount: state.contentData.length,
+              itemBuilder: (context, index) {
+                final item = state.contentData[index];
+                return VideoCard(
+                  entry: index == 0,
+                  id: item.id,
+                  source: item.source,
+                  title: item.title,
+                  poster: item.poster,
+                  year: item.year,
+                  rate: item.rate,
+                  sourceName: item.sourceName,
+                  progress: item.progress,
+                  playTime: item.playTime ?? 0,
+                  episodeIndex: item.episodeIndex,
+                  totalEpisodes: item.totalEpisodes,
+                  width: widget.config.cardWidth,
+                  height: widget.config.cardHeight,
+                );
+              },
+            ),
+          ),
         ),
-        itemCount: state.contentData.length,
-        itemBuilder: (context, index) {
-          final item = state.contentData[index];
-          return VideoCard(
-            entry: index == 0,
-            id: item.id,
-            source: item.source,
-            title: item.title,
-            poster: item.poster,
-            year: item.year,
-            rate: item.rate,
-            sourceName: item.sourceName,
-            progress: item.progress,
-            playTime: item.playTime ?? 0,
-            episodeIndex: item.episodeIndex,
-            totalEpisodes: item.totalEpisodes,
-            width: widget.config.cardWidth,
-            height: widget.config.cardHeight,
-          );
-        },
+        if (state.loadMoreError != null)
+          _LoadMoreErrorFooter(
+            message: state.loadMoreError!,
+            onRetry: () => ref.read(homeProvider.notifier).retryLoadMore(),
+          ),
+      ],
+    );
+  }
+}
+
+/// 分页加载失败时的底部重试条。
+///
+/// 保留已展示的列表，仅在底部提示错误并提供可聚焦的重试按钮
+/// （[TvFocusCard] 包裹，遥控器中心键可激活）。
+class _LoadMoreErrorFooter extends StatelessWidget {
+  const _LoadMoreErrorFooter({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      alignment: Alignment.center,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            message,
+            style: const TextStyle(
+              color: AppColors.textSecondary,
+              fontSize: 14,
+            ),
+          ),
+          const SizedBox(width: 12),
+          TvFocusCard(
+            style: const TvFocusStyle(scale: 1.05, borderWidth: 2),
+            onSelect: onRetry,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(AppRadius.medium),
+                border: Border.all(color: AppColors.primary),
+              ),
+              child: const Text(
+                '重试',
+                style: TextStyle(color: AppColors.primary, fontSize: 14),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

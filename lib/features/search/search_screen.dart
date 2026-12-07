@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons/lucide_icons.dart';
@@ -13,6 +15,7 @@ import '../../core/widgets/styled_button.dart';
 import '../home/video_card.dart';
 import '../remote_control/remote_control_store.dart';
 import '../tv/app_dialog.dart';
+import '../tv/app_error_state.dart';
 import '../tv/tv_top_bar.dart';
 import '../settings/settings_provider.dart';
 import 'search_provider.dart';
@@ -33,6 +36,7 @@ class SearchScreen extends ConsumerStatefulWidget {
 class _SearchScreenState extends ConsumerState<SearchScreen> {
   final TextEditingController _controller = TextEditingController();
   final FocusNode _focusNode = FocusNode();
+  Timer? _searchDebounce;
 
   @override
   void initState() {
@@ -50,6 +54,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _focusNode
       ..removeListener(_onFocusChanged)
       ..dispose();
@@ -59,6 +64,18 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   void _onFocusChanged() {
     if (mounted) setState(() {});
+  }
+
+  /// 输入变化：防抖自动搜索（桌面端边输边搜，避免每个字符都发请求）。
+  ///
+  /// 远程输入是整段写入 controller.text 并直接调 search，不走 onChanged，
+  /// 因此不会与防抖冲突。
+  void _onQueryChanged(String value) {
+    _searchDebounce?.cancel();
+    if (value.trim().isEmpty) return;
+    _searchDebounce = Timer(const Duration(milliseconds: 350), () {
+      ref.read(searchProvider.notifier).search(value);
+    });
   }
 
   @override
@@ -165,6 +182,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   color: AppColors.darkText,
                   fontSize: isMobile ? 16 : 18,
                 ),
+                onChanged: _onQueryChanged,
                 onSubmitted: (_) => _onSearchPress(),
                 decoration: const InputDecoration(
                   isDense: true,
@@ -224,22 +242,20 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     }
 
     if (state.error != null) {
-      return Center(
-        child: Text(
-          state.error!,
-          style: TextStyle(
-            color: Colors.red,
-            fontSize: config.deviceType == DeviceType.mobile ? 14 : 16,
-          ),
-        ),
+      return AppErrorState(
+        message: state.error!,
+        onRetry: () =>
+            ref.read(searchProvider.notifier).search(_controller.text),
       );
     }
 
     if (state.results.isEmpty) {
-      return const Center(
+      // keyword 非空说明已搜过但无结果 → 中性提示；否则是初始未搜索。
+      final noResults = state.keyword.isNotEmpty;
+      return Center(
         child: Text(
-          '输入关键词开始搜索',
-          style: TextStyle(color: AppColors.textSecondary, fontSize: 15),
+          noResults ? '没有找到相关内容' : '输入关键词开始搜索',
+          style: const TextStyle(color: AppColors.textSecondary, fontSize: 15),
         ),
       );
     }
