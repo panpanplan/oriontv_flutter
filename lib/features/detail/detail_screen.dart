@@ -14,6 +14,7 @@ import '../../core/widgets/app_header.dart';
 import '../../data/models/api_models.dart';
 import '../../data/providers/data_providers.dart';
 import '../tv/tv_focus_widgets.dart';
+import '../tv/tv_top_bar.dart';
 import 'detail_provider.dart';
 
 /// 详情页。
@@ -105,9 +106,16 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
       return Scaffold(
         body: BackHandler(
           child: SafeArea(
-            child: Padding(
-              padding: EdgeInsets.only(top: config.isPortrait ? 40 : 16),
-              child: content,
+            child: Column(
+              children: [
+                const TvTopBar(showBack: true),
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(top: config.isPortrait ? 40 : 16),
+                    child: content,
+                  ),
+                ),
+              ],
             ),
           ),
         ),

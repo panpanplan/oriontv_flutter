@@ -86,6 +86,8 @@ class RemoteControlNotifier extends Notifier<void> {
     _fastForwardTimer?.cancel();
     _fastForwardTimer = null;
     _longPressStart = null;
+    // 提交长按期间累积的预览跳转（短按已通过 seek 提交，此处空操作）。
+    _player.commitSeek();
   }
 
   /// 取消全部计时器（控制条自动隐藏 + 连续快进）。
@@ -180,7 +182,9 @@ class RemoteControlNotifier extends Notifier<void> {
     final elapsed = DateTime.now().difference(start);
     if (elapsed >= kLongPressThreshold) {
       _fastForwardTimer ??= Timer.periodic(kFastForwardInterval, (_) {
-        _player.seek(direction * kSeekStep.inMilliseconds);
+        // 长按连续：只更新浮层预览，避免每 200ms 真实 seek 导致播放器卡顿；
+        // 抬手时由 _stopFastForward → commitSeek 一次性下发。
+        _player.seekPreview(direction * kSeekStep.inMilliseconds);
       });
     }
   }

@@ -8,6 +8,7 @@ import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/styled_button.dart';
 import '../../data/providers/data_providers.dart';
 import '../home/home_provider.dart';
+import '../tv/app_dialog.dart';
 import 'auth_provider.dart';
 
 /// 登录弹窗。
@@ -210,18 +211,19 @@ class _LoginModalState extends ConsumerState<LoginModal> {
 
   /// 登录成功后的免责声明。
   Future<void> _showDisclaimer() async {
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
+    await showAppDialog<void>(
+      context,
+      builder: (context) => AppDialog(
         title: const Text('免责声明'),
         content: const Text(
           '本应用仅提供影视信息搜索服务，所有内容均来自第三方网站。'
           '本站不存储任何视频资源，不对任何内容的准确性、合法性、完整性负责。',
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('确定'),
+          AppDialogAction(
+            label: '确定',
+            isDefault: true,
+            onPressed: () => Navigator.of(context).pop(),
           ),
         ],
       ),

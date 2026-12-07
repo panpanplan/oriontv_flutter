@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../remote_control/remote_control_store.dart';
+import '../tv/app_dialog.dart';
 import '../tv/tv_focus_widgets.dart';
 import '../update/update_provider.dart';
 import 'settings_provider.dart';
@@ -156,8 +157,8 @@ class _SettingsUrlInputState extends State<SettingsUrlInput> {
 
   /// TV 端：按确定键打开编辑弹窗。
   Future<void> _openTvEditor() async {
-    final result = await showDialog<String>(
-      context: context,
+    final result = await showAppDialog<String>(
+      context,
       builder: (dialogContext) => _TvUrlEditDialog(
         title: widget.tvTitle ?? '编辑地址',
         initialValue: widget.controller.text,
@@ -294,11 +295,8 @@ class _TvUrlEditDialogState extends State<_TvUrlEditDialog> {
   @override
   Widget build(BuildContext context) {
     final multiline = widget.maxLines != 1;
-    return AlertDialog(
-      title: Text(
-        widget.title,
-        style: const TextStyle(color: Colors.white, fontSize: 20),
-      ),
+    return AppDialog(
+      title: Text(widget.title),
       content: TextField(
         controller: _controller,
         autofocus: true,
@@ -320,11 +318,11 @@ class _TvUrlEditDialogState extends State<_TvUrlEditDialog> {
         ),
       ),
       actions: [
-        TextButton(
+        AppDialogAction(
+          label: '取消',
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
         ),
-        TextButton(onPressed: _submit, child: const Text('确定')),
+        AppDialogAction(label: '确定', onPressed: _submit),
       ],
     );
   }

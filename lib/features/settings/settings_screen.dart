@@ -11,6 +11,8 @@ import '../../core/widgets/responsive_navigation.dart';
 import '../../core/widgets/styled_button.dart';
 import '../remote_control/remote_control_store.dart';
 import 'settings_provider.dart';
+import '../tv/app_dialog.dart';
+import '../tv/tv_top_bar.dart';
 import 'settings_sections.dart';
 
 /// 设置页。
@@ -63,9 +65,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
     final content = _buildContent(context, config, settings.isSaving);
 
-    // TV 端不套导航外壳（原版 `settings.tsx:305-307`）。
-    Widget body = content;
-    if (config.deviceType != DeviceType.tv) {
+    // TV 端：统一顶栏导航 + 内容区；不套导航外壳（原版 `settings.tsx:305-307`）。
+    Widget body;
+    if (config.deviceType == DeviceType.tv) {
+      body = Column(
+        children: [
+          const TvTopBar(showBack: true),
+          Expanded(child: content),
+        ],
+      );
+    } else {
       body = ResponsiveNavigation(
         child: Column(
           children: [
@@ -212,10 +221,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       AppToast.show('保存成功');
     } catch (_) {
       if (!mounted) return;
-      await showDialog<void>(
-        context: context,
-        builder: (dialogContext) =>
-            const AlertDialog(title: Text('错误'), content: Text('保存设置失败')),
+      await showAppDialog<void>(
+        context,
+        builder: (context) => AppDialog(
+          title: const Text('错误'),
+          content: const Text('保存设置失败'),
+          actions: [
+            AppDialogAction(
+              label: '确定',
+              isDefault: true,
+              onPressed: () => Navigator.of(context).pop(),
+            ),
+          ],
+        ),
       );
     }
   }

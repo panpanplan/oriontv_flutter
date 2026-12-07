@@ -12,6 +12,8 @@ import '../../core/widgets/responsive_navigation.dart';
 import '../../core/widgets/styled_button.dart';
 import '../home/video_card.dart';
 import '../remote_control/remote_control_store.dart';
+import '../tv/app_dialog.dart';
+import '../tv/tv_top_bar.dart';
 import '../settings/settings_provider.dart';
 import 'search_provider.dart';
 
@@ -87,9 +89,16 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
     final content = _buildContent(context, config, state);
 
-    // TV 端不套导航外壳（原版 `search.tsx:177-179`）。
-    Widget body = content;
-    if (config.deviceType != DeviceType.tv) {
+    // TV 端：统一顶栏导航 + 内容区；不套导航外壳（原版 `search.tsx:177-179`）。
+    Widget body;
+    if (config.deviceType == DeviceType.tv) {
+      body = Column(
+        children: [
+          const TvTopBar(showBack: true),
+          Expanded(child: content),
+        ],
+      );
+    } else {
       body = ResponsiveNavigation(
         child: Column(
           children: [
@@ -114,9 +123,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     SearchState state,
   ) {
     return Padding(
-      padding: EdgeInsets.only(
-        top: config.deviceType == DeviceType.tv ? 50 : 0,
-      ),
+      padding: EdgeInsets.zero,
       child: Column(
         children: [
           _buildSearchBar(context, config),
@@ -249,6 +256,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       itemBuilder: (context, index) {
         final item = state.results[index];
         return VideoCard(
+          entry: index == 0,
           id: item.id.toString(),
           source: item.source,
           title: item.title,
@@ -280,22 +288,23 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   /// 「远程输入未启用」提示框。
   Future<void> _showRemoteInputDisabledDialog() async {
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
+    await showAppDialog<void>(
+      context,
+      builder: (context) => AppDialog(
         title: const Text('远程输入未启用'),
         content: const Text('请先在设置页面中启用远程输入功能'),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('取消'),
+          AppDialogAction(
+            label: '取消',
+            onPressed: () => Navigator.of(context).pop(),
           ),
-          TextButton(
+          AppDialogAction(
+            label: '去设置',
+            isDefault: true,
             onPressed: () {
-              Navigator.of(dialogContext).pop();
-              AppNav.settings(dialogContext);
+              Navigator.of(context).pop();
+              AppNav.settings(context);
             },
-            child: const Text('去设置'),
           ),
         ],
       ),

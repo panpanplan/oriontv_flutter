@@ -28,6 +28,9 @@ import 'features/remote_control/remote_control_store.dart';
 import 'features/search/search_screen.dart';
 import 'features/settings/settings_provider.dart';
 import 'features/settings/settings_screen.dart';
+import 'features/tv/app_dialog.dart';
+import 'features/tv/tv_focus_widgets.dart';
+import 'features/tv/tv_top_bar.dart';
 import 'features/update/update_modal.dart';
 import 'features/update/update_provider.dart';
 
@@ -274,8 +277,98 @@ class _OrionTVAppState extends ConsumerState<OrionTVApp> {
           ],
         );
 
-        return isTv ? Dpad(child: content) : content;
+        return isTv
+            ? Dpad(
+                // 菜单键呼出全局导航面板（首页/搜索/直播/收藏/设置）。
+                onMenu: () => _openTvGlobalMenu(context),
+                child: content,
+              )
+            : content;
       },
+    );
+  }
+
+  /// 呼出 TV 全局导航面板（由遥控器菜单键 [Dpad.onMenu] 触发）。
+  ///
+  /// 面板列出与顶栏一致的 5 个导航项，当前路由高亮；选中即关闭面板并跳转。
+  /// 按钮用 [TvFocusCard] 包裹，保证遥控器中心键可选中。
+  void _openTvGlobalMenu(BuildContext context) {
+    final String current = GoRouterState.of(context).uri.path;
+    showAppDialog<void>(
+      context,
+      builder: (ctx) => AppDialog(
+        title: const Text('导航'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 300),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final item in kTvNavItems)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: TvFocusCard(
+                    style: const TvFocusStyle(scale: 1.04, borderWidth: 2),
+                    onSelect: () {
+                      Navigator.of(ctx).pop();
+                      if (current != item.path) {
+                        ctx.go(item.path);
+                      }
+                    },
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
+                      decoration: BoxDecoration(
+                        color: item.path == current
+                            ? AppColors.primary.withValues(alpha: 0.12)
+                            : Colors.transparent,
+                        borderRadius:
+                            BorderRadius.circular(AppRadius.medium),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            item.icon,
+                            size: 22,
+                            color: item.path == current
+                                ? AppColors.primary
+                                : AppColors.textSecondary,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              item.label,
+                              style: TextStyle(
+                                color: item.path == current
+                                    ? AppColors.primary
+                                    : AppColors.darkText,
+                                fontWeight: item.path == current
+                                    ? FontWeight.w600
+                                    : FontWeight.normal,
+                              ),
+                            ),
+                          ),
+                          if (item.path == current)
+                            const Icon(Icons.check_rounded,
+                                size: 20, color: AppColors.primary),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          AppDialogAction(
+            label: '关闭',
+            isDefault: true,
+            onPressed: () => Navigator.of(ctx).pop(),
+          ),
+        ],
+      ),
     );
   }
 }

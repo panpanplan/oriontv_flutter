@@ -6,6 +6,7 @@ import 'package:lucide_icons/lucide_icons.dart';
 import '../../core/router/app_router.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/providers/data_providers.dart';
+import '../tv/app_dialog.dart';
 import '../tv/tv_focus_widgets.dart';
 
 /// 视频卡片。
@@ -31,6 +32,7 @@ class VideoCard extends ConsumerWidget {
     this.onRecordDeleted,
     this.width,
     this.height,
+    this.entry = false,
   });
 
   final String id;
@@ -58,6 +60,9 @@ class VideoCard extends ConsumerWidget {
   final double? width;
   final double? height;
 
+  /// 是否为所在焦点区域的进入焦点目标（通常列表第一项传 true）。
+  final bool entry;
+
   /// 是否为「继续观看」状态。
   bool get isContinueWatching =>
       progress != null && progress! > 0 && progress! < 1;
@@ -70,6 +75,7 @@ class VideoCard extends ConsumerWidget {
         : api.getImageProxyUrl(poster);
 
     return TvFocusCard(
+      entry: entry,
       onSelect: () => _handlePress(context),
       onLongSelect: isContinueWatching
           ? () => _handleLongPress(context, ref)
@@ -141,20 +147,21 @@ class VideoCard extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
   ) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
+    final confirmed = await showAppDialog<bool>(
+      context,
+      builder: (context) => AppDialog(
         title: const Text('删除观看记录'),
         content: Text('确定要删除"$title"的观看记录吗？'),
         actions: [
-          TextButton(
+          AppDialogAction(
+            label: '取消',
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
           ),
-          TextButton(
+          AppDialogAction(
+            label: '删除',
+            isDefault: true,
+            isDestructive: true,
             onPressed: () => Navigator.of(context).pop(true),
-            style: TextButton.styleFrom(foregroundColor: Colors.red),
-            child: const Text('删除'),
           ),
         ],
       ),
@@ -174,11 +181,18 @@ class VideoCard extends ConsumerWidget {
       }
     } catch (_) {
       if (!context.mounted) return;
-      await showDialog<void>(
-        context: context,
-        builder: (context) => const AlertDialog(
-          title: Text('错误'),
-          content: Text('删除观看记录失败，请重试'),
+      await showAppDialog<void>(
+        context,
+        builder: (context) => AppDialog(
+          title: const Text('错误'),
+          content: const Text('删除观看记录失败，请重试'),
+          actions: [
+            AppDialogAction(
+              label: '确定',
+              isDefault: true,
+              onPressed: () => Navigator.of(context).pop(),
+            ),
+          ],
         ),
       );
     }

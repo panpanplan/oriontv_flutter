@@ -8,6 +8,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/app_header.dart';
 import '../../core/widgets/responsive_navigation.dart';
 import '../home/video_card.dart';
+import '../tv/tv_top_bar.dart';
 import 'favorites_provider.dart';
 
 /// 我的收藏页。
@@ -62,9 +63,16 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
       ),
     );
 
-    // TV 端不套导航外壳（原版 `favorites.tsx:90-92`）。
-    Widget body = content;
-    if (config.deviceType != DeviceType.tv) {
+    // TV 端：统一顶栏导航 + 内容区；不套导航外壳（原版 `favorites.tsx:90-92`）。
+    Widget body;
+    if (config.deviceType == DeviceType.tv) {
+      body = Column(
+        children: [
+          const TvTopBar(showBack: true),
+          Expanded(child: content),
+        ],
+      );
+    } else {
       body = ResponsiveNavigation(
         child: Column(
           children: [
@@ -121,6 +129,7 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
         final item = state.items[index];
         final favorite = item.favorite;
         return VideoCard(
+          entry: index == 0,
           id: item.id,
           source: item.source,
           title: favorite.title,

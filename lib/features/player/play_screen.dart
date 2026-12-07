@@ -7,6 +7,7 @@ import '../../core/responsive/platform_capabilities.dart';
 import '../../core/router/app_router.dart';
 import '../../core/router/back_handler.dart';
 import '../../core/theme/app_theme.dart';
+import '../tv/app_dialog.dart';
 import '../tv/tv_focus_widgets.dart';
 import 'player_provider.dart';
 import '../player/remote_control_provider.dart';
@@ -280,15 +281,16 @@ class _PlayScreenState extends ConsumerState<PlayScreen> {
   }
 
   void _showErrorDialog(Object type) {
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
+    showAppDialog<void>(
+      context,
+      builder: (context) => AppDialog(
         title: const Text('播放失败'),
         content: const Text('所有播放源都不可用，请稍后重试'),
         actions: [
-          TextButton(
+          AppDialogAction(
+            label: '确定',
+            isDefault: true,
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('确定'),
           ),
         ],
       ),

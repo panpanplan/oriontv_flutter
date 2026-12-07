@@ -208,6 +208,13 @@ class PlayerNotifier extends Notifier<PlayerState> {
   /// 播放记录节流标记。
   bool _isRecordSaveThrottled = false;
 
+  /// 已真正提交给播放器的跳转目标位置（毫秒）。
+  ///
+  /// 用于区分「已提交」与「仅预览」：遥控器长按连续快进时，
+  /// [seekPreview] 只更新浮层不驱动播放器，[commitSeek] 据此判断
+  /// 是否需要把预览目标真正下发，避免每 200ms 触发一次真实 seek。
+  int? _committedTargetMs;
+
   // --- 播放器控制器回调（由 PlayScreen 注册）---
   //
   // 对应原 TS 版把 `videoRef` 存在 store 里：provider 本身不持有
@@ -235,6 +242,7 @@ class PlayerNotifier extends Notifier<PlayerState> {
     _seekTimeout = null;
     _recordSaveThrottleTimer?.cancel();
     _recordSaveThrottleTimer = null;
+    _committedTargetMs = null;
   }
 
   @override
@@ -391,6 +399,7 @@ class PlayerNotifier extends Notifier<PlayerState> {
         .clamp(0, status.durationMillis)
         .toInt();
     _applySeek(newPosition, deltaMs: durationMillis);
+    _committedTargetMs = newPosition;
   }
 
   /// 跳转到指定位置（毫秒）。
@@ -400,6 +409,40 @@ class PlayerNotifier extends Notifier<PlayerState> {
 
     final newPosition = positionMillis.clamp(0, status.durationMillis).toInt();
     _applySeek(newPosition);
+    _committedTargetMs = newPosition;
+  }
+
+  /// 仅更新跳转目标的 UI 预览（进度浮层），不实际驱动播放器。
+  ///
+  /// 用于遥控器长按连续快进：避免每 200ms 触发一次真实 seek 导致播放器
+  /// 反复重新缓冲。目标位置以上一次目标为基准累加，抬手时由 [commitSeek]
+  /// 一次性下发。
+  void seekPreview(int deltaMs) {
+    final status = state.status;
+    if (!status.isLoaded || status.durationMillis <= 0) return;
+    final duration = status.durationMillis;
+
+    final base = state.seekTargetMs ?? status.positionMillis;
+    final newPosition = (base + deltaMs).clamp(0, duration).toInt();
+    state = state.copyWith(
+      isSeeking: true,
+      seekPosition: newPosition / duration,
+      seekTargetMs: newPosition,
+      seekDeltaMs: deltaMs,
+    );
+    _startSeekTimer();
+  }
+
+  /// 把 [seekPreview] 累积的目标位置真正下发给播放器（抬手时调用）。
+  ///
+  /// 若目标与已提交位置一致则空操作，保证短按（已通过 [seek] 提交）不会
+  /// 重复 seek。
+  void commitSeek() {
+    final target = state.seekTargetMs;
+    if (target == null) return;
+    if (_committedTargetMs == target) return;
+    seekToHandler?.call(target);
+    _committedTargetMs = target;
   }
 
   /// 执行跳转：通知控制器，并更新「跳转中」UI 状态（1 秒后自动清除）。
@@ -418,9 +461,17 @@ class PlayerNotifier extends Notifier<PlayerState> {
       seekDeltaMs: deltaMs,
     );
 
+    _startSeekTimer();
+  }
+
+  /// 启动「跳转中」UI 状态的自动清除计时器（1 秒）。
+  ///
+  /// 超时时清除浮层与目标位置，并重置 [_committedTargetMs]（预览状态结束）。
+  void _startSeekTimer() {
     _seekTimeout?.cancel();
     _seekTimeout = Timer(const Duration(seconds: 1), () {
       state = state.copyWith(isSeeking: false, clearSeekTargetMs: true);
+      _committedTargetMs = null;
     });
   }
 

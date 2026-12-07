@@ -10,6 +10,7 @@ import '../../core/router/back_handler.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/responsive_navigation.dart';
 import '../tv/tv_focus_widgets.dart';
+import '../tv/tv_top_bar.dart';
 import 'home_provider.dart';
 import 'video_card.dart';
 
@@ -42,7 +43,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _HomeHeader(config: config),
+          // TV 端用统一顶栏导航（首页 / 搜索 / 直播 / 收藏 / 设置），
+          // 避免进入子页面后只能靠返回键退回首页的「导航孤岛」。
+          if (config.deviceType == DeviceType.tv)
+            const TvTopBar(showBack: false)
+          else
+            _HomeHeader(config: config),
           _CategoryBar(
             categories: homeState.categories,
             selected: homeState.selectedCategory,
@@ -319,6 +325,7 @@ class _ContentAreaState extends ConsumerState<_ContentArea> {
         itemBuilder: (context, index) {
           final item = state.contentData[index];
           return VideoCard(
+            entry: index == 0,
             id: item.id,
             source: item.source,
             title: item.title,
