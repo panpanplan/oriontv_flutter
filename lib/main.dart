@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dpad/dpad.dart';
 import 'package:flutter/foundation.dart';
@@ -47,48 +49,41 @@ import 'features/update/update_provider.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // 初始化桌面窗口管理（用于播放页全屏切换），仅原生桌面端生效。
-  //
-  // 注意：不能用 `!kIsWeb` 判断 —— window_manager 没有 Android / iOS 实现，
-  // 在移动端调用 ensureInitialized() 会抛 MissingPluginException，
-  // 中断 main() 导致 runApp 从未执行（表现为启动后白屏）。
-  if (isDesktopPlatform) {
-    await windowManager.ensureInitialized();
-  }
-
   // 注册 fvp，使 video_player 覆盖 Windows / Linux 等全部目标平台
   registerFvp();
 
-  // 预探测平台能力（Android TV / 触摸屏），并在 runApp 前注入 Provider。
+  // 以下三项初始化互不依赖，并发启动以缩短首帧前的等待（即启动画面停留时间）。
+  // 原串行写法下，桌面端要依次等「窗口管理 → 能力探测 → 取应用目录」三个
+  // 平台通道往返；并发后只需等其中最慢的一项。
   //
-  // 必须在首帧前完成：设备类型依赖这组能力（触屏平板横屏判为 tablet 而非 tv），
-  // 若留到 Provider 内异步探测，首帧会按「无触屏」把宽屏平板误判为 tv，
-  // 渲染出没有导航容器的 TV 布局，探测完成后才跳回平板布局（可见的布局闪跳）。
-  final capabilities = await PlatformCapabilities.detect();
+  // - 平台能力探测：Android 需走 device_info 通道，其余平台同步返回；
+  //   必须在首帧前完成，否则首帧会按「无触屏」误判设备类型并发生布局闪跳。
+  // - 桌面窗口管理：仅桌面端（isDesktopPlatform），不能用 !kIsWeb 判断，
+  //   否则移动端会抛 MissingPluginException 中断启动（白屏）。
+  // - 应用支持目录：path_provider 通道，用于定位 Cookie 持久化目录；
+  //   Web 无文件系统、取不到时退回内存态 CookieJar，不阻断启动。
+  final capabilitiesFuture = PlatformCapabilities.detect();
+  final windowFuture = isDesktopPlatform
+      ? windowManager.ensureInitialized()
+      : Future<void>.value();
+  final supportDirFuture =
+      kIsWeb ? Future<Directory?>.value(null) : _supportDirectory();
 
-  // 构建把 Cookie 持久化目录指向应用支持目录的 Provider override，
-  // 避免 PersistCookieJar 默认落在当前工作目录（开发时即项目根的 .cookies/）。
-  // Web 端无文件系统，保持默认内存态 CookieJar；取不到目录时返回 null。
-  //
-  // 不声明返回类型：Riverpod 3 的 `Override` 未被公共 barrel 导出，
-  // 此处为局部函数，由编译器推断即可，避免拼写不可见的类型名。
-  buildCookieOverride() async {
-    if (kIsWeb) return null;
-    try {
-      final dir = await getApplicationSupportDirectory();
-      return apiClientProvider.overrideWith(
-        (ref) => ApiClient(
-          cookieJar: PersistCookieJar(
-            storage: FileStorage('${dir.path}/cookies'),
+  final capabilities = await capabilitiesFuture;
+  await windowFuture;
+  final supportDir = await supportDirFuture;
+
+  // 构建 Cookie 持久化目录 override：取不到目录时返回 null，Provider 退回默认实现。
+  // 不声明返回类型：Riverpod 3 的 `Override` 未被公共 barrel 导出，由编译器推断。
+  final cookieOverride = supportDir == null
+      ? null
+      : apiClientProvider.overrideWith(
+          (ref) => ApiClient(
+            cookieJar: PersistCookieJar(
+              storage: FileStorage('${supportDir.path}/cookies'),
+            ),
           ),
-        ),
-      );
-    } catch (_) {
-      return null;
-    }
-  }
-
-  final cookieOverride = await buildCookieOverride();
+        );
 
   runApp(
     ProviderScope(
@@ -100,6 +95,15 @@ Future<void> main() async {
       child: const OrionTVApp(),
     ),
   );
+}
+
+/// 安全获取应用支持目录；失败返回 null（Cookie 退回内存态，不阻断启动）。
+Future<Directory?> _supportDirectory() async {
+  try {
+    return await getApplicationSupportDirectory();
+  } catch (_) {
+    return null;
+  }
 }
 
 /// OrionTV 应用根组件。
