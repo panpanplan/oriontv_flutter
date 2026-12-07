@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:window_manager/window_manager.dart';
@@ -83,9 +85,14 @@ class _PlayScreenState extends ConsumerState<PlayScreen> {
   @override
   void dispose() {
     WakelockPlus.disable();
-    // 退出播放页时恢复窗口非全屏，避免回到其它页面仍占满屏幕。
+    // 退出播放页时恢复：窗口非全屏、手机恢复竖屏，避免影响其它页面。
     if (_isFullscreen) {
-      windowManager.setFullScreen(false);
+      if (isDesktopPlatform) {
+        windowManager.setFullScreen(false);
+      }
+      if (_needsOrientationLock) {
+        SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+      }
     }
     // 先注销控制器回调，避免离开后定时器 / 异步回调触碰已释放的控制器；
     // 再重置播放器状态（对应原版 `reset()`）。
@@ -95,10 +102,28 @@ class _PlayScreenState extends ConsumerState<PlayScreen> {
     super.dispose();
   }
 
-  /// 切换桌面端窗口全屏。
+  /// 是否需要方向锁定（仅 Android / iOS 真机，不含 Web 与桌面）。
+  bool get _needsOrientationLock =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
+  /// 切换全屏：桌面端切换窗口全屏，手机端切换横屏。
   Future<void> _toggleFullscreen() async {
     final next = !_isFullscreen;
-    await windowManager.setFullScreen(next);
+    if (isDesktopPlatform) {
+      await windowManager.setFullScreen(next);
+    }
+    if (_needsOrientationLock) {
+      await SystemChrome.setPreferredOrientations(
+        next
+            ? [
+                DeviceOrientation.landscapeLeft,
+                DeviceOrientation.landscapeRight,
+              ]
+            : [DeviceOrientation.portraitUp],
+      );
+    }
     if (mounted) {
       setState(() => _isFullscreen = next);
     }
@@ -247,9 +272,7 @@ class _PlayScreenState extends ConsumerState<PlayScreen> {
                             .read(playerProvider.notifier)
                             .setShowSourceModal(true),
                         isFullscreen: _isFullscreen,
-                        onToggleFullscreen: isDesktopPlatform
-                            ? _toggleFullscreen
-                            : null,
+                        onToggleFullscreen: _toggleFullscreen,
                       ),
                     ),
 

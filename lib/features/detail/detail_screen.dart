@@ -311,7 +311,7 @@ class _DetailHero extends ConsumerWidget {
       children: [
         _Poster(
           url: posterUrl,
-          headersFuture: api.imageProxyHeaders(),
+          headers: ref.watch(imageProxyHeadersProvider).value,
           width: posterWidth,
         ),
         SizedBox(width: config.spacing),
@@ -792,14 +792,15 @@ class _Badge extends StatelessWidget {
 class _Poster extends StatelessWidget {
   const _Poster({
     required this.url,
-    required this.headersFuture,
+    required this.headers,
     required this.width,
   });
 
   final String url;
 
-  /// 图片代理请求头（含会话 Cookie），异步取自 CookieJar。
-  final Future<Map<String, String>> headersFuture;
+  /// 图片代理请求头（含会话 Cookie），来自缓存的 [imageProxyHeadersProvider]。
+  /// 为 null 表示 Cookie 尚未就绪，此时显示占位灰底；值在 rebuild 间稳定不闪烁。
+  final Map<String, String>? headers;
 
   /// 海报宽度，高度按 2:3 比例推导。
   final double width;
@@ -811,21 +812,13 @@ class _Poster extends StatelessWidget {
       child: SizedBox(
         width: width,
         height: width * 1.5,
-        child: url.isEmpty
+        child: url.isEmpty || headers == null
             ? Container(color: const Color(0xFF222222))
-            : FutureBuilder<Map<String, String>>(
-                future: headersFuture,
-                builder: (context, snapshot) {
-                  if (!snapshot.hasData) {
-                    return Container(color: const Color(0xFF222222));
-                  }
-                  return AppCachedImage(
-                    imageUrl: url,
-                    httpHeaders: snapshot.data,
-                    width: width,
-                    height: width * 1.5,
-                  );
-                },
+            : AppCachedImage(
+                imageUrl: url,
+                httpHeaders: headers,
+                width: width,
+                height: width * 1.5,
               ),
       ),
     );

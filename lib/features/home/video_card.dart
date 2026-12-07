@@ -85,7 +85,7 @@ class VideoCard extends ConsumerWidget {
         children: [
           _Poster(
             posterUrl: posterUrl,
-            headersFuture: api.imageProxyHeaders(),
+            headers: ref.watch(imageProxyHeadersProvider).value,
             width: width,
             height: height,
             isContinueWatching: isContinueWatching,
@@ -203,7 +203,7 @@ class VideoCard extends ConsumerWidget {
 class _Poster extends StatelessWidget {
   const _Poster({
     required this.posterUrl,
-    required this.headersFuture,
+    required this.headers,
     required this.width,
     required this.height,
     required this.isContinueWatching,
@@ -215,8 +215,11 @@ class _Poster extends StatelessWidget {
 
   final String posterUrl;
 
-  /// 图片代理请求头（含会话 Cookie），异步取自 CookieJar。
-  final Future<Map<String, String>> headersFuture;
+  /// 图片代理请求头（含会话 Cookie）。
+  ///
+  /// 来自缓存的 [imageProxyHeadersProvider]；为 null 表示 Cookie 尚未就绪，
+  /// 此时显示占位灰底，避免发起未鉴权请求。值在 rebuild 间保持稳定，不闪烁。
+  final Map<String, String>? headers;
   final double? width;
   final double? height;
   final bool isContinueWatching;
@@ -238,21 +241,13 @@ class _Poster extends StatelessWidget {
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(AppRadius.medium),
-            child: posterUrl.isEmpty
+            child: posterUrl.isEmpty || headers == null
                 ? Container(color: const Color(0xFF222222))
-                : FutureBuilder<Map<String, String>>(
-                    future: headersFuture,
-                    builder: (context, snapshot) {
-                      if (!snapshot.hasData) {
-                        return Container(color: const Color(0xFF222222));
-                      }
-                      return AppCachedImage(
-                        imageUrl: posterUrl,
-                        httpHeaders: snapshot.data,
-                        width: w,
-                        height: h,
-                      );
-                    },
+                : AppCachedImage(
+                    imageUrl: posterUrl,
+                    httpHeaders: headers,
+                    width: w,
+                    height: h,
                   ),
           ),
 

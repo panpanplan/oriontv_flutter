@@ -484,7 +484,7 @@ class DetailNotifier extends Notifier<DetailState> {
   }
 
   String _errorMessage(Object error) {
-    final text = error.toString();
+    final text = friendlyError(error);
     return text.length > 120 ? '${text.substring(0, 120)}...' : text;
   }
 }

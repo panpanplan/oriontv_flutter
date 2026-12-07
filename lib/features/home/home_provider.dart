@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/api/api_client.dart';
 import '../../data/models/api_models.dart';
 import '../../data/providers/data_providers.dart';
 import '../../data/storage/managers.dart';
@@ -267,7 +268,7 @@ class HomeNotifier extends Notifier<HomeState> {
     } catch (error) {
       state = state.copyWith(
         loading: false,
-        error: '加载失败：$error',
+        error: '加载失败：${friendlyError(error)}',
       );
     }
   }
@@ -290,7 +291,7 @@ class HomeNotifier extends Notifier<HomeState> {
       // 由 UI 在底部显示「重试」，而不是替换成全屏错误页。
       state = state.copyWith(
         loadingMore: false,
-        loadMoreError: '加载失败：$error',
+        loadMoreError: '加载失败：${friendlyError(error)}',
       );
     }
   }

@@ -195,10 +195,13 @@ class AuthNotifier extends Notifier<AuthState> {
         throw const ApiException(ApiException.unauthorized);
       }
       state = state.copyWith(isLoggedIn: true, isLoginModalVisible: false);
+      // Cookie 已变更：刷新图片代理头缓存，避免海报继续带旧 Cookie。
+      ref.invalidate(imageProxyHeadersProvider);
     } catch (_) {
       // 自动登录失败，仍需用户手动输入。
       await _api.clearSession();
       state = state.copyWith(isLoggedIn: false, isLoginModalVisible: true);
+      ref.invalidate(imageProxyHeadersProvider);
     }
   }
 
@@ -223,6 +226,8 @@ class AuthNotifier extends Notifier<AuthState> {
       }
 
       state = state.copyWith(isLoggedIn: true, isLoginModalVisible: false);
+      // Cookie 已变更：刷新图片代理头缓存。
+      ref.invalidate(imageProxyHeadersProvider);
 
       if (saveCredentials && username != null && username.isNotEmpty) {
         try {
@@ -240,7 +245,7 @@ class AuthNotifier extends Notifier<AuthState> {
     } catch (error) {
       // 网络 / 解析 / 存储等异常，与「用户名或密码错误」区分开，
       // 否则用户会看到误导性的提示。
-      state = state.copyWith(isLoggedIn: false, lastError: '$error');
+      state = state.copyWith(isLoggedIn: false, lastError: friendlyError(error));
       return false;
     }
   }
@@ -254,5 +259,7 @@ class AuthNotifier extends Notifier<AuthState> {
       // 登出失败也要清理本地状态
     }
     state = state.copyWith(isLoggedIn: false, isLoginModalVisible: true);
+    // 会话已清除：刷新图片代理头缓存。
+    ref.invalidate(imageProxyHeadersProvider);
   }
 }

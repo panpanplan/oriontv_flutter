@@ -14,6 +14,18 @@ final apiClientProvider = Provider<ApiClient>((ref) {
   return client;
 });
 
+/// 图片代理请求头（含会话 Cookie）。
+///
+/// 缓存为 [FutureProvider]：Cookie 只在登录 / 登出 / 切换 API 地址时变化。
+/// 若每张海报每次 build 都直接 `api.imageProxyHeaders()` 新建 Future，
+/// 其 `FutureBuilder` 会在重建瞬间丢失已解析的数据 → 海报闪烁，并对
+/// CookieJar 重复发起异步读取。登录态 / 地址变化时由 auth_provider /
+/// settings_provider 主动 invalidate 本 Provider 以刷新缓存。
+final imageProxyHeadersProvider =
+    FutureProvider<Map<String, String>>((ref) async {
+  return ref.read(apiClientProvider).imageProxyHeaders();
+});
+
 /// 本地存储服务 Provider。
 final storageServiceProvider = Provider<StorageService>((ref) {
   final service = StorageService();

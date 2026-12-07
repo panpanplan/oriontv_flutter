@@ -34,6 +34,52 @@ class ApiException implements Exception {
       'ApiException($message${statusCode != null ? ', status: $statusCode' : ''})';
 }
 
+/// 把任意异常转成面向用户的友好文案。
+///
+/// 网络层抛出的 [DioException]（超时 / 断网 / 5xx 等）已在
+/// [ApiClient._request] 内转换成 [ApiException]；这里统一取可读文案，
+/// 避免界面出现 `DioException [connection timeout]: ...` 这类原始输出。
+String friendlyError(Object error) {
+  if (error is ApiException) return _friendlyApiMessage(error);
+  if (error is DioException) return _friendlyDioMessage(error);
+  return '操作失败，请稍后重试';
+}
+
+String _friendlyApiMessage(ApiException e) {
+  if (e.isUrlNotSet) return '请先在设置中配置 API 地址';
+  if (e.isUnauthorized) return '登录已过期，请重新登录';
+  final code = e.statusCode;
+  if (code != null) {
+    if (code == 404) return '请求的资源不存在（404）';
+    if (code == 403) return '没有访问权限（403）';
+    if (code >= 500) return '服务器开小差了，请稍后重试（$code）';
+    return '请求失败（HTTP $code）';
+  }
+  return e.message;
+}
+
+String _friendlyDioMessage(DioException e) {
+  switch (e.type) {
+    case DioExceptionType.connectionTimeout:
+    case DioExceptionType.sendTimeout:
+    case DioExceptionType.receiveTimeout:
+    case DioExceptionType.transformTimeout:
+      return '网络连接超时，请检查网络后重试';
+    case DioExceptionType.connectionError:
+      return '无法连接服务器，请检查网络或 API 地址';
+    case DioExceptionType.badCertificate:
+      return '证书校验失败，请检查服务器证书或 API 地址';
+    case DioExceptionType.badResponse:
+      final code = e.response?.statusCode;
+      if (code != null && code >= 500) return '服务器开小差了，请稍后重试';
+      return '请求失败${code != null ? '（HTTP $code）' : ''}';
+    case DioExceptionType.cancel:
+      return '请求已取消';
+    case DioExceptionType.unknown:
+      return '网络请求失败，请检查网络后重试';
+  }
+}
+
 /// 业务 API 客户端。
 ///
 /// 对应原 TS 版 `services/api.ts`（263 行，18 个接口方法）。
@@ -116,16 +162,25 @@ class ApiClient {
     );
 
     Future<Response<dynamic>> send() async {
-      return _dio.requestUri<dynamic>(
-        uri,
-        data: body == null ? null : jsonEncode(body),
-        options: Options(
-          method: method,
-          headers: {'Content-Type': 'application/json'},
-          contentType: 'application/json',
-        ),
-        cancelToken: cancelToken,
-      );
+      try {
+        return await _dio.requestUri<dynamic>(
+          uri,
+          data: body == null ? null : jsonEncode(body),
+          options: Options(
+            method: method,
+            headers: {'Content-Type': 'application/json'},
+            contentType: 'application/json',
+          ),
+          cancelToken: cancelToken,
+        );
+      } on DioException catch (e) {
+        // 超时 / 断网 / 5xx 等：转成带友好文案的 ApiException，避免上层
+        // 直接展示原始 DioException 文本（5xx 因 validateStatus<500 也走这里）。
+        throw ApiException(
+          _friendlyDioMessage(e),
+          statusCode: e.response?.statusCode,
+        );
+      }
     }
 
     var response = await send();

@@ -126,7 +126,11 @@ class SettingsNotifier extends Notifier<SettingsState> {
     }
   }
 
-  void setApiBaseUrl(String url) => state = state.copyWith(apiBaseUrl: url);
+  void setApiBaseUrl(String url) {
+    state = state.copyWith(apiBaseUrl: url);
+    // 切换 API 地址后 Cookie 来源变化，刷新图片代理头缓存。
+    ref.invalidate(imageProxyHeadersProvider);
+  }
 
   void setM3uUrl(String url) => state = state.copyWith(m3uUrl: url);
 

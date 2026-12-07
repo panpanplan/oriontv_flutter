@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/api/api_client.dart';
 import '../../data/models/api_models.dart';
 import '../../data/providers/data_providers.dart';
 
@@ -81,7 +82,7 @@ class FavoritesNotifier extends Notifier<FavoritesState> {
     } catch (error) {
       state = state.copyWith(
         loading: false,
-        error: error is Exception ? error.toString() : '获取收藏列表失败',
+        error: friendlyError(error),
       );
     }
   }
