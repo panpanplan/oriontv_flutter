@@ -6,6 +6,7 @@ import 'package:lucide_icons/lucide_icons.dart';
 import '../../core/responsive/device_type.dart';
 import '../../core/responsive/responsive_config.dart';
 import '../../core/router/app_router.dart';
+import '../../core/router/back_handler.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/styled_button.dart';
 import '../../core/widgets/responsive_navigation.dart';
@@ -102,25 +103,29 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
 
     if (config.deviceType == DeviceType.tv) {
       return Scaffold(
-        body: SafeArea(
-          child: Padding(
-            padding: EdgeInsets.only(top: config.isPortrait ? 40 : 16),
-            child: content,
+        body: BackHandler(
+          child: SafeArea(
+            child: Padding(
+              padding: EdgeInsets.only(top: config.isPortrait ? 40 : 16),
+              child: content,
+            ),
           ),
         ),
       );
     }
 
     return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            AppHeader(
-              title: detailState.detail?.title ?? '详情',
-              showBackButton: true,
-            ),
-            Expanded(child: ResponsiveNavigation(child: content)),
-          ],
+      body: BackHandler(
+        child: SafeArea(
+          child: Column(
+            children: [
+              AppHeader(
+                title: detailState.detail?.title ?? '详情',
+                showBackButton: true,
+              ),
+              Expanded(child: ResponsiveNavigation(child: content)),
+            ],
+          ),
         ),
       ),
     );

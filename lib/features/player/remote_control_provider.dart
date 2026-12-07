@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/router/back_handler.dart';
 import 'player_provider.dart';
 
 /// 遥控器长按判定阈值。
@@ -202,8 +203,9 @@ class RemoteControlNotifier extends Notifier<void> {
 }
 
 /// 遥控器处理器 Provider。
-final remoteControlProvider =
-    NotifierProvider<RemoteControlNotifier, void>(RemoteControlNotifier.new);
+final remoteControlProvider = NotifierProvider<RemoteControlNotifier, void>(
+  RemoteControlNotifier.new,
+);
 
 /// 遥控器按键监听包装。
 ///
@@ -216,7 +218,10 @@ class RemoteKeyListener extends ConsumerStatefulWidget {
   final Widget child;
 
   /// 返回键回调。为 null 时忽略返回键。
-  final VoidCallback? onBack;
+  ///
+  /// 返回 true 表示已消费本次返回键；返回 false 表示交回上层
+  /// （[BackHandler]）继续处理「返回上一页 / 二次确认退出」。
+  final bool Function()? onBack;
 
   @override
   ConsumerState<RemoteKeyListener> createState() => _RemoteKeyListenerState();
@@ -259,8 +264,13 @@ class _RemoteKeyListenerState extends ConsumerState<RemoteKeyListener> {
         final back = widget.onBack;
         if (back != null && event is KeyDownEvent) {
           if (Dpad.keySetOf(context).isBack(event.logicalKey)) {
-            back();
-            return KeyEventResult.handled;
+            // 回调未消费时交回上层处理（返回上一页 / 二次确认退出）。
+            if (back()) return KeyEventResult.handled;
+            final fallback = BackHandlerScope.of(context);
+            if (fallback != null) {
+              fallback();
+              return KeyEventResult.handled;
+            }
           }
         }
 

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/responsive/device_type.dart';
 import '../../core/responsive/responsive_config.dart';
+import '../../core/router/back_handler.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/app_header.dart';
 import '../../core/widgets/app_toast.dart';
@@ -77,7 +78,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.darkBackground,
-      body: body,
+      // 系统返回键：能退上一页就退，退无可退时走「再按一次退出应用」。
+      body: BackHandler(child: body),
     );
   }
 
@@ -141,24 +143,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             Expanded(
               child: ListView(
                 padding: EdgeInsets.only(bottom: config.spacing),
-                children: [
-                  for (final section in sections) section,
-                ],
+                children: [for (final section in sections) section],
               ),
             ),
             Padding(
               padding: EdgeInsets.only(top: config.spacing),
               child: Align(
-                alignment:
-                    isMobile ? Alignment.center : Alignment.centerRight,
+                alignment: isMobile ? Alignment.center : Alignment.centerRight,
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
                     maxWidth: isMobile ? 280 : double.infinity,
                   ),
                   child: SizedBox(
-                    width: isMobile
-                        ? double.infinity
-                        : (isTablet ? 140 : 120),
+                    width: isMobile ? double.infinity : (isTablet ? 140 : 120),
                     child: StyledButton(
                       text: isSaving ? '保存中...' : '保存设置',
                       variant: StyledButtonVariant.primary,
@@ -217,10 +214,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       if (!mounted) return;
       await showDialog<void>(
         context: context,
-        builder: (dialogContext) => const AlertDialog(
-          title: Text('错误'),
-          content: Text('保存设置失败'),
-        ),
+        builder: (dialogContext) =>
+            const AlertDialog(title: Text('错误'), content: Text('保存设置失败')),
       );
     }
   }

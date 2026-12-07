@@ -6,6 +6,7 @@ import 'package:lucide_icons/lucide_icons.dart';
 
 import '../../core/responsive/device_type.dart';
 import '../../core/responsive/responsive_config.dart';
+import '../../core/router/back_handler.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/app_header.dart';
 import '../../core/widgets/responsive_navigation.dart';
@@ -54,7 +55,8 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.darkBackground,
-      body: body,
+      // 系统返回键：能退上一页就退，退无可退时走「再按一次退出应用」。
+      body: BackHandler(child: body),
     );
   }
 
@@ -101,9 +103,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
       children: [
         Positioned.fill(child: player),
         if (state.channelListVisible)
-          Positioned.fill(
-            child: _buildChannelOverlay(context, config, state),
-          ),
+          Positioned.fill(child: _buildChannelOverlay(context, config, state)),
       ],
     );
   }
@@ -199,17 +199,12 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                         child: _buildGroupList(config, state),
                       ),
                       SizedBox(height: config.spacing),
-                      Expanded(
-                        child: _buildChannelList(config, state),
-                      ),
+                      Expanded(child: _buildChannelList(config, state)),
                     ],
                   )
                 : Row(
                     children: [
-                      Expanded(
-                        flex: 1,
-                        child: _buildGroupList(config, state),
-                      ),
+                      Expanded(flex: 1, child: _buildGroupList(config, state)),
                       SizedBox(width: config.spacing / 2),
                       Expanded(
                         flex: 2,
@@ -246,8 +241,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
             ? Colors.black.withValues(alpha: 0.35)
             : Colors.transparent,
         child: Align(
-          alignment:
-              isMobile ? Alignment.center : Alignment.centerRight,
+          alignment: isMobile ? Alignment.center : Alignment.centerRight,
           child: GestureDetector(
             // 拦截面板内的点击，避免冒泡到遮罩导致面板关闭。
             onTap: () {},
@@ -285,8 +279,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                   : AppColors.darkText,
               fontSize: isMobile ? 14 : 13,
             ),
-            onPressed: () =>
-                ref.read(liveProvider.notifier).selectGroup(group),
+            onPressed: () => ref.read(liveProvider.notifier).selectGroup(group),
           ),
         );
       },

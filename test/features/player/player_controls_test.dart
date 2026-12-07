@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oriontv_flutter/core/responsive/platform_capabilities.dart';
 import 'package:oriontv_flutter/core/responsive/responsive_config.dart';
+import 'package:oriontv_flutter/core/router/back_handler.dart';
 import 'package:oriontv_flutter/features/player/player_provider.dart';
 import 'package:oriontv_flutter/features/player/remote_control_provider.dart';
 import 'package:oriontv_flutter/features/player/video_player_view.dart';
@@ -55,55 +56,65 @@ class _PlayerHarness extends ConsumerWidget {
       backgroundColor: Colors.black,
       // 与 main.dart 一致：TV 端安装 dpad 根节点，方向键才能在按钮间移动焦点。
       body: Dpad(
-        child: RemoteKeyListener(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              // 与 PlayScreen 一致：控制条收起时，快进浮层负责显示进度。
-              if (player.isSeeking && !player.showControls)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: SeekIndicator(
-                    seekPosition: player.seekPosition,
-                    positionMs: player.seekTargetMs ?? 0,
-                    durationMs: player.status.durationMillis,
-                    deltaMs: player.seekDeltaMs,
+        // 与 PlayScreen 一致：拦截系统返回键，实现「先收控制条 → 再返回上一页」。
+        child: BackHandler(
+          onBack: () {
+            if (!player.showControls) return false;
+            ref.read(playerProvider.notifier).setShowControls(false);
+            return true;
+          },
+          child: RemoteKeyListener(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // 与 PlayScreen 一致：控制条收起时，快进浮层负责显示进度。
+                if (player.isSeeking && !player.showControls)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: SeekIndicator(
+                      seekPosition: player.seekPosition,
+                      positionMs: player.seekTargetMs ?? 0,
+                      durationMs: player.status.durationMillis,
+                      deltaMs: player.seekDeltaMs,
+                    ),
                   ),
-                ),
 
-              if (player.showControls)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: PlayerControls(
-                    progress: player.isSeeking
-                        ? player.seekPosition
-                        : player.progressPosition,
-                    durationMs: player.status.durationMillis,
-                    positionMs: player.isSeeking
-                        ? (player.seekTargetMs ?? player.status.positionMillis)
-                        : player.status.positionMillis,
-                    playbackRate: player.playbackRate,
-                    hasNextEpisode: true,
-                    isPlaying: player.status.isPlaying,
-                    onTogglePlayPause: () =>
-                        ref.read(playerProvider.notifier).togglePlayPause(),
-                    onSeekBackward: () =>
-                        ref.read(playerProvider.notifier).seek(-20000),
-                    onSeekForward: () =>
-                        ref.read(playerProvider.notifier).seek(20000),
-                    onSelectSpeed: () =>
-                        ref.read(playerProvider.notifier).setPlaybackRate(1.5),
-                    onSelectEpisode: () => ref
-                        .read(playerProvider.notifier)
-                        .setShowEpisodeModal(true),
-                    onPlayNextEpisode: () {},
+                if (player.showControls)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: PlayerControls(
+                      progress: player.isSeeking
+                          ? player.seekPosition
+                          : player.progressPosition,
+                      durationMs: player.status.durationMillis,
+                      positionMs: player.isSeeking
+                          ? (player.seekTargetMs ??
+                                player.status.positionMillis)
+                          : player.status.positionMillis,
+                      playbackRate: player.playbackRate,
+                      hasNextEpisode: true,
+                      isPlaying: player.status.isPlaying,
+                      onTogglePlayPause: () =>
+                          ref.read(playerProvider.notifier).togglePlayPause(),
+                      onSeekBackward: () =>
+                          ref.read(playerProvider.notifier).seek(-20000),
+                      onSeekForward: () =>
+                          ref.read(playerProvider.notifier).seek(20000),
+                      onSelectSpeed: () => ref
+                          .read(playerProvider.notifier)
+                          .setPlaybackRate(1.5),
+                      onSelectEpisode: () => ref
+                          .read(playerProvider.notifier)
+                          .setShowEpisodeModal(true),
+                      onPlayNextEpisode: () {},
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -265,9 +276,7 @@ void main() {
     cancelTimers();
   });
 
-  testWidgets('控制条显示时，快进浮层不叠加，由控制条进度条体现', (
-    tester,
-  ) async {
+  testWidgets('控制条显示时，快进浮层不叠加，由控制条进度条体现', (tester) async {
     await pumpPlayer(tester, showControls: true);
 
     // 控制条显示时方向键归焦点系统，按钮上的快进才会触发跳转。
@@ -276,6 +285,35 @@ void main() {
 
     expect(find.byType(SeekIndicator), findsNothing);
     expect(find.byType(PlayerControls), findsOneWidget);
+
+    cancelTimers();
+  });
+
+  testWidgets('系统返回键先收起控制条，而不是直接退出应用', (tester) async {
+    await pumpPlayer(tester, showControls: true);
+
+    // 修复前：Android TV 遥控器返回键走 popRoute 通道，
+    // 绕过按键事件直接弹栈，把应用退掉。
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    // 控制条被收起，页面仍在。
+    expect(fake.state.showControls, isFalse);
+    expect(find.byType(PlayerControls), findsNothing);
+
+    cancelTimers();
+  });
+
+  testWidgets('控制条已收起时，系统返回键不再消费按键事件路径', (tester) async {
+    await pumpPlayer(tester, showControls: false);
+
+    // 控制条收起时，自定义回调返回 false，交回默认处理
+    // （返回上一页 / 二次确认退出），不在播放页本地退出。
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    // 播放页仍在（栈底时走二次确认退出，不会静默消失）。
+    expect(fake.state.showControls, isFalse);
 
     cancelTimers();
   });

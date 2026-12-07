@@ -5,6 +5,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../../core/responsive/platform_capabilities.dart';
 import '../../core/router/app_router.dart';
+import '../../core/router/back_handler.dart';
 import '../../core/theme/app_theme.dart';
 import '../tv/tv_focus_widgets.dart';
 import 'player_provider.dart';
@@ -108,145 +109,155 @@ class _PlayScreenState extends ConsumerState<PlayScreen> {
 
     return Scaffold(
       backgroundColor: Colors.black,
-      body: MouseRegion(
-        // 桌面端：鼠标移动时重置自动隐藏计时器，避免操作途中控制条消失
-        onHover: (_) =>
-            ref.read(remoteControlProvider.notifier).resetControlsTimer(),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          // 点击屏幕切换控制条显示（对应原版 onScreenPress）。
-          // 控制条按钮在更上层，点击按钮时手势竞技场由按钮胜出，
-          // 不会误触发此处的屏幕点击。
-          onTap: () => ref.read(remoteControlProvider.notifier).onScreenPress(),
-          child: RemoteKeyListener(
-            onBack: () => _handleBack(playerState),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (episode != null)
-                  VideoPlayerView(
-                    key: _playerKey,
-                    url: episode.url,
-                    initialPositionMs: playerState.initialPosition,
-                    introEndTimeMs: playerState.introEndTime,
-                    playbackRate: playerState.playbackRate,
-                    onStatusChanged: (status) {
-                      ref
-                          .read(playerProvider.notifier)
-                          .handlePlaybackStatusUpdate(status);
-                    },
-                    onError: (type, error) async {
-                      // 换源容错：播放失败时自动切换到其他可用源
-                      final switched = await ref
-                          .read(playerProvider.notifier)
-                          .handleVideoError(type, episode.url);
-
-                      if (!switched && mounted) {
-                        _showErrorDialog(type);
-                      }
-                    },
-                  )
-                else if (playerState.isLoading)
-                  const Center(
-                    child: CircularProgressIndicator(color: AppColors.primary),
-                  )
-                else
-                  const Center(
-                    child: Text(
-                      '未找到可播放内容',
-                      style: TextStyle(color: AppColors.textSecondary),
-                    ),
-                  ),
-
-                // 快进 / 快退浮层：遥控器左右键跳转时显示进度条，
-                // 避免控制条收起时用户在画面上看不到任何跳转反馈。
-                // 控制条已显示时由控制条自身的进度条反映目标位置，不再叠加浮层。
-                if (playerState.isSeeking && !playerState.showControls)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: SeekIndicator(
-                      seekPosition: playerState.seekPosition,
-                      positionMs: playerState.seekTargetMs ?? 0,
-                      durationMs: playerState.status.durationMillis,
-                      deltaMs: playerState.seekDeltaMs,
-                    ),
-                  ),
-
-                // 顶部信息栏（含返回按钮），与底部控制条同步显隐
-                if (playerState.showControls)
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    child: _TopBar(
-                      title: widget.title,
-                      episodeIndex: playerState.currentEpisodeIndex,
-                      totalEpisodes: playerState.episodes.length,
-                      // 返回按钮直接退出播放页（不走键盘返回键的「先收起控制条」逻辑）
-                      onBack: () => AppNav.back(context),
-                    ),
-                  ),
-
-                // 控制条
-                if (playerState.showControls)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: PlayerControls(
-                      // 跳转中用目标位置渲染进度，避免播放器位置回报滞后
-                      // 导致进度条看起来没动。
-                      progress: playerState.isSeeking
-                          ? playerState.seekPosition
-                          : playerState.progressPosition,
-                      durationMs: playerState.status.durationMillis,
-                      positionMs: playerState.isSeeking
-                          ? (playerState.seekTargetMs ??
-                              playerState.status.positionMillis)
-                          : playerState.status.positionMillis,
+      // 拦截系统返回键（Android TV 遥控器返回键走 popRoute 通道，
+      // 不经过按键事件分发，直接弹栈会把应用退掉）。
+      // 播放页的返回语义是「先收控制条 → 再返回上一页」。
+      body: BackHandler(
+        onBack: () => _handleBack(playerState),
+        child: MouseRegion(
+          // 桌面端：鼠标移动时重置自动隐藏计时器，避免操作途中控制条消失
+          onHover: (_) =>
+              ref.read(remoteControlProvider.notifier).resetControlsTimer(),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            // 点击屏幕切换控制条显示（对应原版 onScreenPress）。
+            // 控制条按钮在更上层，点击按钮时手势竞技场由按钮胜出，
+            // 不会误触发此处的屏幕点击。
+            onTap: () =>
+                ref.read(remoteControlProvider.notifier).onScreenPress(),
+            child: RemoteKeyListener(
+              onBack: () => _handleBack(playerState),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (episode != null)
+                    VideoPlayerView(
+                      key: _playerKey,
+                      url: episode.url,
+                      initialPositionMs: playerState.initialPosition,
                       introEndTimeMs: playerState.introEndTime,
-                      outroStartTimeMs: playerState.outroStartTime,
                       playbackRate: playerState.playbackRate,
-                      hasNextEpisode:
-                          playerState.currentEpisodeIndex <
-                          playerState.episodes.length - 1,
-                      isPlaying: playerState.status.isPlaying,
-                      onTogglePlayPause: () =>
-                          ref.read(playerProvider.notifier).togglePlayPause(),
-                      onSeekBackward: () =>
-                          ref.read(playerProvider.notifier).seek(-20000),
-                      onSeekForward: () =>
-                          ref.read(playerProvider.notifier).seek(20000),
-                      onMarkIntroEnd: () =>
-                          ref.read(playerProvider.notifier).setIntroEndTime(),
-                      onMarkOutroStart: () =>
-                          ref.read(playerProvider.notifier).setOutroStartTime(),
-                      onPlayNextEpisode: () => ref
-                          .read(playerProvider.notifier)
-                          .playEpisode(playerState.currentEpisodeIndex + 1),
-                      onSelectEpisode: () => ref
-                          .read(playerProvider.notifier)
-                          .setShowEpisodeModal(true),
-                      onSelectSpeed: () => ref
-                          .read(playerProvider.notifier)
-                          .setShowSpeedModal(true),
-                      onSelectSource: () => ref
-                          .read(playerProvider.notifier)
-                          .setShowSourceModal(true),
-                      isFullscreen: _isFullscreen,
-                      onToggleFullscreen: isDesktopPlatform
-                          ? _toggleFullscreen
-                          : null,
-                    ),
-                  ),
+                      onStatusChanged: (status) {
+                        ref
+                            .read(playerProvider.notifier)
+                            .handlePlaybackStatusUpdate(status);
+                      },
+                      onError: (type, error) async {
+                        // 换源容错：播放失败时自动切换到其他可用源
+                        final switched = await ref
+                            .read(playerProvider.notifier)
+                            .handleVideoError(type, episode.url);
 
-                // 选集 / 换源 / 倍速弹窗
-                const EpisodeSelectionModal(),
-                const SourceSelectionModal(),
-                const SpeedSelectionModal(),
-              ],
+                        if (!switched && mounted) {
+                          _showErrorDialog(type);
+                        }
+                      },
+                    )
+                  else if (playerState.isLoading)
+                    const Center(
+                      child: CircularProgressIndicator(
+                        color: AppColors.primary,
+                      ),
+                    )
+                  else
+                    const Center(
+                      child: Text(
+                        '未找到可播放内容',
+                        style: TextStyle(color: AppColors.textSecondary),
+                      ),
+                    ),
+
+                  // 快进 / 快退浮层：遥控器左右键跳转时显示进度条，
+                  // 避免控制条收起时用户在画面上看不到任何跳转反馈。
+                  // 控制条已显示时由控制条自身的进度条反映目标位置，不再叠加浮层。
+                  if (playerState.isSeeking && !playerState.showControls)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: SeekIndicator(
+                        seekPosition: playerState.seekPosition,
+                        positionMs: playerState.seekTargetMs ?? 0,
+                        durationMs: playerState.status.durationMillis,
+                        deltaMs: playerState.seekDeltaMs,
+                      ),
+                    ),
+
+                  // 顶部信息栏（含返回按钮），与底部控制条同步显隐
+                  if (playerState.showControls)
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: _TopBar(
+                        title: widget.title,
+                        episodeIndex: playerState.currentEpisodeIndex,
+                        totalEpisodes: playerState.episodes.length,
+                        // 返回按钮直接退出播放页（不走键盘返回键的「先收起控制条」逻辑）
+                        onBack: () => AppNav.back(context),
+                      ),
+                    ),
+
+                  // 控制条
+                  if (playerState.showControls)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: PlayerControls(
+                        // 跳转中用目标位置渲染进度，避免播放器位置回报滞后
+                        // 导致进度条看起来没动。
+                        progress: playerState.isSeeking
+                            ? playerState.seekPosition
+                            : playerState.progressPosition,
+                        durationMs: playerState.status.durationMillis,
+                        positionMs: playerState.isSeeking
+                            ? (playerState.seekTargetMs ??
+                                  playerState.status.positionMillis)
+                            : playerState.status.positionMillis,
+                        introEndTimeMs: playerState.introEndTime,
+                        outroStartTimeMs: playerState.outroStartTime,
+                        playbackRate: playerState.playbackRate,
+                        hasNextEpisode:
+                            playerState.currentEpisodeIndex <
+                            playerState.episodes.length - 1,
+                        isPlaying: playerState.status.isPlaying,
+                        onTogglePlayPause: () =>
+                            ref.read(playerProvider.notifier).togglePlayPause(),
+                        onSeekBackward: () =>
+                            ref.read(playerProvider.notifier).seek(-20000),
+                        onSeekForward: () =>
+                            ref.read(playerProvider.notifier).seek(20000),
+                        onMarkIntroEnd: () =>
+                            ref.read(playerProvider.notifier).setIntroEndTime(),
+                        onMarkOutroStart: () => ref
+                            .read(playerProvider.notifier)
+                            .setOutroStartTime(),
+                        onPlayNextEpisode: () => ref
+                            .read(playerProvider.notifier)
+                            .playEpisode(playerState.currentEpisodeIndex + 1),
+                        onSelectEpisode: () => ref
+                            .read(playerProvider.notifier)
+                            .setShowEpisodeModal(true),
+                        onSelectSpeed: () => ref
+                            .read(playerProvider.notifier)
+                            .setShowSpeedModal(true),
+                        onSelectSource: () => ref
+                            .read(playerProvider.notifier)
+                            .setShowSourceModal(true),
+                        isFullscreen: _isFullscreen,
+                        onToggleFullscreen: isDesktopPlatform
+                            ? _toggleFullscreen
+                            : null,
+                      ),
+                    ),
+
+                  // 选集 / 换源 / 倍速弹窗
+                  const EpisodeSelectionModal(),
+                  const SourceSelectionModal(),
+                  const SpeedSelectionModal(),
+                ],
+              ),
             ),
           ),
         ),
@@ -254,15 +265,18 @@ class _PlayScreenState extends ConsumerState<PlayScreen> {
     );
   }
 
-  /// 返回键：先收起控制条，再退出播放页。
+  /// 返回键：先收起控制条，再返回上一页。
   ///
   /// 对应原 TS 版 `app/play.tsx:118-127` 的返回键处理。
-  void _handleBack(PlayerState playerState) {
+  ///
+  /// 返回 true 表示本次返回键已被消费（控制条已收起）；
+  /// 返回 false 表示交回 [BackHandler] 处理「返回上一页 / 退出应用」。
+  bool _handleBack(PlayerState playerState) {
     if (playerState.showControls) {
       ref.read(playerProvider.notifier).setShowControls(false);
-      return;
+      return true;
     }
-    AppNav.back(context);
+    return false;
   }
 
   void _showErrorDialog(Object type) {

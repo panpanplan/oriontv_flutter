@@ -5,6 +5,7 @@ import 'package:lucide_icons/lucide_icons.dart';
 import '../../core/responsive/device_type.dart';
 import '../../core/responsive/responsive_config.dart';
 import '../../core/router/app_router.dart';
+import '../../core/router/back_handler.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/app_header.dart';
 import '../../core/widgets/responsive_navigation.dart';
@@ -101,7 +102,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.darkBackground,
-      body: body,
+      // 系统返回键：能退上一页就退，退无可退时走「再按一次退出应用」。
+      body: BackHandler(child: body),
     );
   }
 
@@ -268,8 +270,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   /// 二维码按钮：远程输入未启用时提示去设置，否则弹出二维码。
   Future<void> _handleQrPress() async {
-    final remoteInputEnabled =
-        ref.read(settingsProvider).remoteInputEnabled;
+    final remoteInputEnabled = ref.read(settingsProvider).remoteInputEnabled;
     if (!remoteInputEnabled) {
       await _showRemoteInputDisabledDialog();
       return;

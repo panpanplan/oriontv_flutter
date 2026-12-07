@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/responsive/device_type.dart';
 import '../../core/responsive/responsive_config.dart';
+import '../../core/router/back_handler.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/app_header.dart';
 import '../../core/widgets/responsive_navigation.dart';
@@ -76,7 +77,8 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.darkBackground,
-      body: body,
+      // 系统返回键：能退上一页就退，退无可退时走「再按一次退出应用」。
+      body: BackHandler(child: body),
     );
   }
 

@@ -6,6 +6,7 @@ import 'package:lucide_icons/lucide_icons.dart';
 import '../../core/responsive/device_type.dart';
 import '../../core/responsive/responsive_config.dart';
 import '../../core/router/app_router.dart';
+import '../../core/router/back_handler.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/responsive_navigation.dart';
 import '../tv/tv_focus_widgets.dart';
@@ -52,8 +53,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             child: _ContentArea(
               state: homeState,
               config: config,
-              onLoadMore: () =>
-                  ref.read(homeProvider.notifier).loadMoreData(),
+              onLoadMore: () => ref.read(homeProvider.notifier).loadMoreData(),
             ),
           ),
         ],
@@ -68,7 +68,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.darkBackground,
-      body: body,
+      // 首页是导航栈底：系统返回键无处可弹，交给 BackHandler
+      // 走「再按一次退出应用」，避免一次误触就丢掉整个应用状态。
+      body: BackHandler(child: body),
     );
   }
 }
